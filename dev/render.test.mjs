@@ -1260,11 +1260,12 @@ check('audit caller: it is quieter than the tool pill', /color: var\(--dsw-alias
 check('audit caller: a long client name is cut, not wrapped', /text-overflow: ellipsis/.test(auditClientRule) && /white-space: nowrap/.test(auditClientRule))
 check('audit caller: the meaning is on hover', /audit\.clientHint/.test(source))
 
-// The log can hold up to 200 lines but the panel only shows a page at a time,
-// so a "load more" button sits at the bottom until every entry is on screen.
-check('audit paging: a load-more button is wired to a handler', /className: 'dbmcp-btn is-small dbmcp-audit-more'/.test(source) && /onClick: loadMoreAudit/.test(source))
-check('audit paging: the button hides once every entry is shown', /audit\.entries\.length < audit\.total/.test(source))
-check('audit paging: a page is fetched with a bounded limit', /const AUDIT_PAGE = 12/.test(source) && /Math\.min\(200, audit\.entries\.length \+ AUDIT_PAGE\)/.test(source))
+// The log holds more than a page, so "load more" asks the Host for the next
+// slice by offset and hides once every matching line is on screen.
+check('audit paging: a load-more button is wired to a handler', /className: 'dbmcp-btn is-small dbmcp-audit-more'/.test(source) && /onClick: auditMore/.test(source))
+check('audit paging: the button hides once every match is shown', /audit\.entries\.length < audit\.matched/.test(source))
+check('audit paging: a page is fetched by offset, bounded by AUDIT_PAGE', /const AUDIT_PAGE = 12/.test(source) && /params\.set\('offset', String\(offset\)\)/.test(source) && /params\.set\('limit', String\(limit\)\)/.test(source))
+check('audit paging: the request builder omits an empty filter', /if \(state\.query\) params\.set\('query', state\.query\)/.test(source) && /if \(state\.outcome\) params\.set\('outcome', state\.outcome\)/.test(source) && /if \(state\.client\) params\.set\('client', state\.client\)/.test(source))
 check('audit paging: the button reports a busy state', /auditBusy \? t\('audit\.loadingMore'\) : t\('audit\.loadMore'\)/.test(source))
 
 // The log keeps growing while the panel is open, so the card carries a refresh
@@ -1279,22 +1280,35 @@ check('audit refresh: the button reports the busy state', /disabled: auditBusy,\
 // card, and the audit file is read only when its tab is opened.
 check('audit errors: the payload error and rotated file survive into the card', /error: payload\.error \|\| null/.test(source) && /rotated: payload\.rotated \|\| null/.test(source) && /audit\.error/.test(source) && /audit\.rotated/.test(source))
 check('audit errors: a failed request is shown, not swallowed', /setAudit\(\(current\) => \(\{ \.\.\.current, error:/.test(source))
-check('audit lazy load: the audit file is not read on every page load', !/apiGet\(`\/audit\?limit=\$\{AUDIT_PAGE\}`\)[\s\S]{0,2000}void apiGet\('\/python\/env'\)/.test(source))
-check('audit lazy load: entering the tab reads the first page', /tab === 'audit' && !auditLoaded/.test(source) && /void loadAudit\(AUDIT_PAGE\)/.test(source))
+// The audit log is read only when its tab is opened, so the /health callback
+// that runs on every page load must not touch the audit route at all. The body
+// is bounded at its own closing `}, [])`: a fixed-size window reaches past the
+// callback into the audit code that legitimately follows it, which made a
+// window-based check pass or fail for reasons unrelated to the claim.
+const loadStart = source.indexOf('const load = React.useCallback(async () => {')
+const loadBody = loadStart === -1 ? '' : source.slice(loadStart, source.indexOf('}, [])', loadStart) + 6)
+check('audit lazy load: the health callback never reads the audit file', loadBody.length > 0 && !/loadAudit|\/audit/.test(loadBody), loadBody.slice(0, 60))
+check('audit lazy load: entering the tab reads the first page', /tab === 'audit' && !auditLoaded/.test(source) && /void loadAudit\(\{ offset: 0 \}\)/.test(source))
+
+// A slow answer must never overwrite a newer one: the panel counts its requests
+// and drops an answer whose number is no longer the latest.
+check('audit race: every request takes a number', /const auditSeq = React\.useRef\(0\)/.test(source) && /const ticket = auditSeq\.current \+ 1[\s\S]{0,80}auditSeq\.current = ticket/.test(source))
+check('audit race: a stale answer is dropped', /if \(ticket !== auditSeq\.current\) return/.test(source))
+check('audit paging: load more appends, a fresh page replaces', /append \? \[\.\.\.current\.entries, \.\.\.page\] : page/.test(source))
 
 // A failed call is the one you came looking for: filter for it and tint the
 // whole row. Slow calls colour their duration without hiding the other facts.
-check('audit filter: all/failed/ok are pure in-memory filters', /const auditFilters = \[/.test(source) && /auditFilter === 'failed' && entry\.ok/.test(source) && /auditFilter === 'ok' && !entry\.ok/.test(source))
+// Filters are applied by the Host, so they cover the whole file and not just
+// the page that happens to be in memory.
+check('audit filter: all/failed/ok are request filters', /const auditFilters = \[/.test(source) && /\{ id: 'failed', label: t\('audit\.filter\.failed'\) \}/.test(source) && /setAuditQuery\(\(current\) => \(\{ \.\.\.current, outcome: filter\.id \}\)\)/.test(source))
 check('audit filter: an empty result has its own message', /audit\.filterEmpty/.test(source))
+check('audit filter: the outcome rides on the request', /params\.set\('outcome', state\.outcome\)/.test(source))
 
-// A shared endpoint is called by the agent, the panel and outside MCP clients.
-// The client filter is a dropdown built from the names actually present in the
-// loaded page (they are data, not fixed labels), combined with the outcome
-// filter, and a stale selection falls back to "all" rather than an empty list.
-check('audit client filter: options are derived from the loaded entries', /new Set\(audit\.entries\.map\(\(entry\) => entry\.client \|\| '\?'\)\)/.test(source) && /auditClients\.map\(\(client\)/.test(source))
-check('audit client filter: it combines with the outcome filter', /auditClient && \(entry\.client \|\| ''\) !== auditClient/.test(source))
-check('audit client filter: a stale selection falls back to all', /clientFilterValue = auditClient && auditClients\.includes\(auditClient\) \? auditClient : ''/.test(source))
-check('audit client filter: the select is wired to a handler', /dbmcp-audit-client-filter/.test(source) && /setAuditClient\(event\.target\.value\)/.test(source))
+// The dropdown is built from the Host's answer, not from the page in memory:
+// picking one caller would otherwise hide every other one from the menu.
+check('audit client filter: options come from the Host, not the page', /const auditClients = audit\.clients/.test(source) && /auditClients\.map\(\(client\)/.test(source))
+check('audit client filter: a stale selection falls back to all', /clientFilterValue = auditQuery\.client && auditClients\.includes\(auditQuery\.client\) \? auditQuery\.client : ''/.test(source))
+check('audit client filter: the select is wired to a handler', /dbmcp-audit-client-filter/.test(source) && /setAuditQuery\(\(current\) => \(\{ \.\.\.current, client: event\.target\.value/.test(source))
 check('audit errors: a failed row is tinted as a whole', /entry\.ok \? null : 'is-error'/.test(source) && /\.dbmcp-audit\.is-error \{/.test(source))
 check('audit slow: over 500ms is yellow, over 1s is red', /Number\(entry\.ms \|\| 0\) > 1000 \? 'is-very-slow' : Number\(entry\.ms \|\| 0\) > 500 \? 'is-slow'/.test(source) && /\.dbmcp-audit\.is-slow \.dbmcp-audit-ms/.test(source) && /\.dbmcp-audit\.is-very-slow \.dbmcp-audit-ms/.test(source))
 
@@ -2345,6 +2359,16 @@ check('audit clock carries the date', /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.te
 const stamp = localStamp('2026-11-09T11:29:38.782Z')
 check('audit stamp appends the zone', /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} UTC[+-]\d{2}:\d{2}$/.test(stamp), stamp)
 check('audit clock survives a malformed stamp', localClock('not-a-date') === 'not-a-date', localClock('not-a-date'))
+
+// One builder owns the query string, so the four parameters cannot disagree
+// about how they are spelled and an empty filter is never sent as "".
+const { auditParams } = mod.__test
+const bare = auditParams({ query: '', outcome: '', client: '' }, 24, 12)
+check('audit request: bare filters send only paging', bare === 'limit=12&offset=24', bare)
+const full = auditParams({ query: 'boom', outcome: 'failed', client: 'panel' }, 0, 12)
+check('audit request: a query is url-encoded and carried', full === 'limit=12&offset=0&query=boom&outcome=failed&client=panel', full)
+const spaced = auditParams({ query: 'select 1 from "t"', outcome: '', client: '' }, 0, 12)
+check('audit request: the query survives encoding', spaced.includes('query=select+1+from+%22t%22') || spaced.includes('query=select%201%20from%20%22t%22'), spaced)
 
 // The list strip classifies rows by their last stored probe, so the classifier
 // has to treat "never probed" and "probe ok" very differently from a failure.

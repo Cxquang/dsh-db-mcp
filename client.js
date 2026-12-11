@@ -7236,6 +7236,19 @@ window.__ModuleLoader__.load({
       return `${localClock(value)} ${zoneLabel()}`
     }
 
+    /* One place builds the audit query string, so the four parameters cannot
+       disagree about how they are spelled. An empty filter is omitted, never
+       sent as "" — the Host treats a blank search as no search at all. */
+    function auditParams(state, offset, limit) {
+      const params = new URLSearchParams()
+      params.set('limit', String(limit))
+      params.set('offset', String(offset))
+      if (state.query) params.set('query', state.query)
+      if (state.outcome) params.set('outcome', state.outcome)
+      if (state.client) params.set('client', state.client)
+      return params.toString()
+    }
+
     function pythonLabel(t, python) {
       if (!python) return '-'
       if (python.ok) return `${python.command} ${python.version}`
@@ -9280,20 +9293,20 @@ function groupTables(tables) {
          rows it belongs to off the card. */
       const SETUP_LOG_VIEW = 40
       const [settings, setSettings] = React.useState(null)
-      /* `error` is a read failure from the host — without it an unreadable log
-         looks exactly like an empty one. `rotated` is the older file kept when
-         the live file outgrew its cap: the panel only reads the live file, so
-         it has to say that a tail lives elsewhere. */
-      const [audit, setAudit] = React.useState({ entries: [], total: 0, file: null, error: null, rotated: null })
+      /* What the reader asked for, not what came back: the filters live in one
+         object so a request is built from one place and `auditParams` stays
+         pure. The answer is kept beside them. */
+      const [auditQuery, setAuditQuery] = React.useState({ query: '', outcome: '', client: '' })
+      /* `entries` is the page(s) on screen; `total` is every line in the file and
+         `matched` is what the filters admit. `error` is a read failure from the
+         host — without it an unreadable log looks exactly like an empty one.
+         `rotated` is the older file kept when the live file outgrew its cap: the
+         panel only reads the live file, so it has to say a tail lives elsewhere. */
+      const [audit, setAudit] = React.useState({
+        entries: [], total: 0, matched: 0, clients: [], file: null, error: null, rotated: null,
+      })
       const [auditLoaded, setAuditLoaded] = React.useState(false)
       const [auditBusy, setAuditBusy] = React.useState(false)
-      /* All / failed / ok — the entries are already in memory (200 at most),
-         so the filter stays in the panel and needs no extra round trip. */
-      const [auditFilter, setAuditFilter] = React.useState('all')
-      /* Client names come from the data (dsh-agent, panel, or whatever an MCP
-         client called itself), so the client filter is a dropdown built from
-         the loaded entries, not a fixed set of buttons. '' means every client. */
-      const [auditClient, setAuditClient] = React.useState('')
       const [env, setEnv] = React.useState(null)
       const [installing, setInstalling] = React.useState(false)
       /* The lines `setup` has printed so far. Kept in state rather than in a
@@ -9563,14 +9576,20 @@ function groupTables(tables) {
       const [sceneZeroAck, setSceneZeroAck] = React.useState(false)
 
       /* Every /audit answer — first load, load more, refresh — goes through
-         one mapper so a read error and the rotated-file hint survive all three. */
-      const applyAuditPayload = React.useCallback((payload) => {
-        setAudit({
-          entries: payload.entries || [],
-          total: payload.total || 0,
-          file: payload.file || null,
-          error: payload.error || null,
-          rotated: payload.rotated || null,
+         one mapper so a read error and the rotated-file hint survive all three.
+         `append` is what tells "load more" apart from a fresh first page. */
+      const applyAuditPayload = React.useCallback((payload, append = false) => {
+        setAudit((current) => {
+          const page = payload.entries || []
+          return {
+            entries: append ? [...current.entries, ...page] : page,
+            total: payload.total || 0,
+            matched: payload.matched || 0,
+            clients: payload.clients || [],
+            file: payload.file || null,
+            error: payload.error || null,
+            rotated: payload.rotated || null,
+          }
         })
         setAuditLoaded(true)
       }, [])
@@ -9625,39 +9644,57 @@ function groupTables(tables) {
 
       /* Only the audit tab pays for the audit file. The first visit reads the
          newest page; a later refresh is an explicit button, and load more asks
-         for a bigger tail. */
-      const loadAudit = React.useCallback(async (limit) => {
-        if (auditBusy) return
+         for the next slice by offset. */
+      const auditSeq = React.useRef(0)
+      const auditQueryRef = React.useRef({ query: '', outcome: '', client: '' })
+
+      const loadAudit = React.useCallback(async (patch = {}, append = false) => {
+        /* No "already busy, drop it" guard here. A dropped search request can
+           never be re-issued by anything else — the box would sit showing a
+           term that was never searched — so the newest request always runs and
+           the ticket below decides which answer survives. */
+        const next = { ...auditQueryRef.current, ...patch }
+        const offset = typeof next.offset === 'number' ? next.offset : 0
+        const limit = append ? AUDIT_PAGE : Math.min(200, Math.max(AUDIT_PAGE, next.limit || AUDIT_PAGE))
+        const ticket = auditSeq.current + 1
+        auditSeq.current = ticket
         setAuditBusy(true)
         try {
-          const payload = await apiGet(`/audit?limit=${limit}`)
-          applyAuditPayload(payload)
+          const payload = await apiGet(`/audit?${auditParams(next, offset, limit)}`)
+          // An answer that is no longer the latest is dropped: a keystroke
+          // already asked for a newer one, and merging would show both.
+          if (ticket !== auditSeq.current) return
+          auditQueryRef.current = { query: next.query, outcome: next.outcome, client: next.client }
+          setAuditQuery(auditQueryRef.current)
+          applyAuditPayload(payload, append)
         } catch (error) {
+          if (ticket !== auditSeq.current) return
           /* A transport failure is still a failure: show it instead of an
              empty list that claims there are no calls to audit. */
           setAudit((current) => ({ ...current, error: String((error && error.message) || error) }))
           setAuditLoaded(true)
         } finally {
-          setAuditBusy(false)
+          /* Only the newest request owns the spinner; an older answer that
+             arrives late must not clear it while the newer one is still out. */
+          if (ticket === auditSeq.current) setAuditBusy(false)
         }
-      }, [applyAuditPayload, auditBusy])
+      }, [applyAuditPayload])
 
       React.useEffect(() => {
-        if (tab === 'audit' && !auditLoaded) void loadAudit(AUDIT_PAGE)
+        if (tab === 'audit' && !auditLoaded) void loadAudit({ offset: 0 })
       }, [tab, auditLoaded, loadAudit])
 
-      /* The audit log can hold up to 200 lines. readAudit always returns the
-         newest `limit`, so asking for a bigger limit and taking the tail keeps
-         the same newest-first order while revealing older entries. */
-      const loadMoreAudit = React.useCallback(() => {
-        void loadAudit(Math.min(200, audit.entries.length + AUDIT_PAGE))
+      /* The next slice is asked for by offset: the Host filters and pages the
+         whole file, so "load more" reaches entries the newest page never held. */
+      const auditMore = React.useCallback(() => {
+        void loadAudit({ offset: audit.entries.length }, true)
       }, [audit.entries.length, loadAudit])
 
       /* Re-read the log in place. Keep every entry the reader has already
          revealed with "load more" — a refresh that snapped back to the first
          page would look like the older lines had vanished. */
       const refreshAudit = React.useCallback(() => {
-        void loadAudit(Math.min(200, Math.max(AUDIT_PAGE, audit.entries.length)))
+        void loadAudit({ offset: 0, limit: Math.min(200, Math.max(AUDIT_PAGE, audit.entries.length)) })
       }, [audit.entries.length, loadAudit])
 
       const data = state.data
@@ -9679,27 +9716,20 @@ function groupTables(tables) {
       /* The host checks every stored source as /health is built, so the page can
          say what is wrong before a single Test button is pressed. */
       const problems = (data && data.problems) || null
-      /* Filters run on the entries already loaded — adding one never costs a
-         request. "Failed" means the call did not succeed; the client filter
-         matches the exact name recorded on the row. */
-      const visibleAuditEntries = audit.entries.filter((entry) => {
-        if (auditFilter === 'failed' && entry.ok) return false
-        if (auditFilter === 'ok' && !entry.ok) return false
-        if (auditClient && (entry.client || '') !== auditClient) return false
-        return true
-      })
+      /* Filters ride on the request, so they cover the whole file and not only
+         the page that happens to be in memory. */
       /* Literal labels keep the dictionary keys visible to the i18n checks —
          a `t(`audit.filter.${id}`)` would hide them as a computed key. */
       const auditFilters = [
-        { id: 'all', label: t('audit.filter.all') },
+        { id: '', label: t('audit.filter.all') },
         { id: 'failed', label: t('audit.filter.failed') },
         { id: 'ok', label: t('audit.filter.ok') },
       ]
-      /* One option per client actually present in the loaded page, sorted so
-         the list stays stable as entries arrive. A stale selection (a refresh
-         dropped that client) falls back to "all" instead of an empty list. */
-      const auditClients = Array.from(new Set(audit.entries.map((entry) => entry.client || '?'))).sort()
-      const clientFilterValue = auditClient && auditClients.includes(auditClient) ? auditClient : ''
+      /* The Host returns every caller the filters admit, so picking one no
+         longer hides the others. A stale selection — a search that dropped a
+         caller — falls back to "all" instead of an empty list. */
+      const auditClients = audit.clients
+      const clientFilterValue = auditQuery.client && auditClients.includes(auditQuery.client) ? auditQuery.client : ''
 
       /** Open the source a problem refers to, so the fix is one click away. */
       const openSource = (id) => {
@@ -16602,9 +16632,9 @@ function groupTables(tables) {
                       {
                         key: filter.id,
                         type: 'button',
-                        className: `dbmcp-chip${auditFilter === filter.id ? ' is-active' : ''}`,
-                        'aria-pressed': auditFilter === filter.id,
-                        onClick: () => setAuditFilter(filter.id),
+                        className: `dbmcp-chip${auditQuery.outcome === filter.id ? ' is-active' : ''}`,
+                        'aria-pressed': auditQuery.outcome === filter.id,
+                        onClick: () => { setAuditQuery((current) => ({ ...current, outcome: filter.id })); void loadAudit({ outcome: filter.id, offset: 0 }) },
                       },
                       filter.label,
                     ),
@@ -16616,7 +16646,7 @@ function groupTables(tables) {
                       value: clientFilterValue,
                       'aria-label': t('audit.clientFilter'),
                       title: t('audit.clientFilterHint'),
-                      onChange: (event) => setAuditClient(event.target.value),
+                      onChange: (event) => { setAuditQuery((current) => ({ ...current, client: event.target.value })); void loadAudit({ client: event.target.value, offset: 0 }) },
                     },
                     h('option', { value: '' }, t('audit.clientFilter.all')),
                     auditClients.map((client) =>
@@ -16638,10 +16668,8 @@ function groupTables(tables) {
                   'div',
                   { className: 'dbmcp-audit-list' },
                   audit.entries.length === 0
-                    ? h('div', { className: 'dbmcp-empty' }, t('audit.empty'))
-                    : visibleAuditEntries.length === 0
-                      ? h('div', { className: 'dbmcp-empty' }, t('audit.filterEmpty'))
-                      : visibleAuditEntries.map((entry, index) =>
+                    ? h('div', { className: 'dbmcp-empty' }, auditQuery.query || auditQuery.outcome || auditQuery.client ? t('audit.filterEmpty') : t('audit.empty'))
+                    : audit.entries.map((entry, index) =>
                           h(
                             'div',
                             {
@@ -16676,14 +16704,14 @@ function groupTables(tables) {
                             entry.error ? h('code', { className: 'dbmcp-audit-sql is-error' }, entry.error) : null,
                           ),
                         ),
-                  audit.entries.length < audit.total
+                  audit.entries.length < audit.matched
                     ? h(
                         'button',
                         {
                           type: 'button',
                           className: 'dbmcp-btn is-small dbmcp-audit-more',
                           disabled: auditBusy,
-                          onClick: loadMoreAudit,
+                          onClick: auditMore,
                         },
                         auditBusy ? t('audit.loadingMore') : t('audit.loadMore'),
                       )
@@ -16856,6 +16884,7 @@ function groupTables(tables) {
         linkCandidates,
         localClock,
         localStamp,
+        auditParams,
         TextInput,
         Switch,
         /* The accident guard around a write widening: the only thing between a
