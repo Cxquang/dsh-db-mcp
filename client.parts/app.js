@@ -4394,6 +4394,18 @@ function groupTables(tables) {
       const auditClients = audit.clients
       const clientFilterValue = auditQuery.client && auditClients.includes(auditQuery.client) ? auditQuery.client : ''
 
+      /* A selection the menu no longer offers has to leave the request as well
+         as the label: showing "all" while still asking for the caller nobody
+         offers draws an honest 0 of 0 under a menu that promises everything.
+         The call runs once per caller, and only while the tab is live. */
+      React.useEffect(() => {
+        const chosen = auditQuery.client
+        if (!chosen || !Array.isArray(audit.clients) || audit.clients.includes(chosen)) return
+        if (tab !== 'audit' || !auditLoaded) return
+        setAuditQuery((current) => ({ ...current, client: '' }))
+        void loadAudit({ client: '', offset: 0 })
+      }, [audit.clients, auditQuery.client, auditLoaded, loadAudit, tab])
+
       /** Open the source a problem refers to, so the fix is one click away. */
       const openSource = (id) => {
         const source = sources.find((item) => item && item.id === id)

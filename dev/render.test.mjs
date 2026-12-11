@@ -1325,6 +1325,10 @@ check('audit filter: the outcome rides on the request', /params\.set\('outcome',
 // picking one caller would otherwise hide every other one from the menu.
 check('audit client filter: options come from the Host, not the page', /const auditClients = audit\.clients/.test(source) && /auditClients\.map\(\(client\)/.test(source))
 check('audit client filter: a stale selection falls back to all', /clientFilterValue = auditQuery\.client && auditClients\.includes\(auditQuery\.client\) \? auditQuery\.client : ''/.test(source))
+// Falling back in the label alone would lie: the select would read "all" while
+// the request still carried the caller nobody offers, so the card said 0 of 0
+// with a menu that promised everything. The selection leaves the request too.
+check('audit client filter: a stale selection leaves the request, not just the label', /if \(!chosen \|\| !Array\.isArray\(audit\.clients\) \|\| audit\.clients\.includes\(chosen\)\) return/.test(source) && /void loadAudit\(\{ client: '', offset: 0 \}\)/.test(source))
 check('audit client filter: the select is wired to a handler', /dbmcp-audit-client-filter/.test(source) && /setAuditQuery\(\(current\) => \(\{ \.\.\.current, client: event\.target\.value/.test(source))
 check('audit errors: a failed row is tinted as a whole', /entry\.ok \? null : 'is-error'/.test(source) && /\.dbmcp-audit\.is-error \{/.test(source))
 check('audit slow: over 500ms is yellow, over 1s is red', /Number\(entry\.ms \|\| 0\) > 1000 \? 'is-very-slow' : Number\(entry\.ms \|\| 0\) > 500 \? 'is-slow'/.test(source) && /\.dbmcp-audit\.is-slow \.dbmcp-audit-ms/.test(source) && /\.dbmcp-audit\.is-very-slow \.dbmcp-audit-ms/.test(source))
