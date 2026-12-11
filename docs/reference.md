@@ -1273,8 +1273,11 @@ file on every call, so no restart is needed.
 `ok` is `false` when the call raised *and* when it returned `{"ok": false, "error": {...}}`
 as data — a refused write comes back the second way, with the MCP envelope's own `isError`
 still `false`, so a reader that only looked at the envelope would file a refusal as a
-success. Both writers lift `code` and `error` out of that payload, so a line says why a
-statement did not run and not merely that it did.
+success. Both writers lift `code` and `error` out of that payload, and from a raised error
+too when it carries a `code` (`not_running`, `timeout`, `mcp_error`), so a line says why a
+call did not run and not merely that it did. A call refused by a conversation limit is
+recorded the same way: `code` is `user_error` and `error` is the sentence the model read,
+which is the only trace that the refusal happened at all.
 
 Only the shape of a statement is logged: string literals inside it are replaced by
 `?` before the line is written, but the code does not parse SQL — an unusual

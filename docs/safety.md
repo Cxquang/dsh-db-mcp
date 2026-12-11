@@ -209,7 +209,8 @@ to edit; the identifiers are the ones the list shows under each name.
 While a limit is saved for that conversation:
 
 - `list_datasources` only returns the allowed rows;
-- a call that names another source is refused with `user_error`;
+- a call that names another source is refused with `user_error`, and the refusal
+  leaves an audit line like any other failure — `code: "user_error"`;
 - a call that leaves `datasource` out either uses the single allowed source or
   reports which identifiers are available;
 - `test_connection` cannot be used with an inline connection string, because that

@@ -88,7 +88,7 @@ Python 服务每次调用都从 `settings.json` 重读全局开关，所以面�
 该会话存在限制时：
 
 - `list_datasources` 只返回允许的那几条；
-- 调用里写了别的数据源，会以 `user_error` 拒绝；
+- 调用里写了别的数据源，会以 `user_error` 拒绝，且这次拒绝和别的失败一样会留下审计行 —— `code: "user_error"`；
 - 调用里不写 `datasource`，会在只有一个允许项时自动用它，否则提示可用的标识符；
 - `test_connection` 不能用内联的连接串，否则会绕过名单。
 

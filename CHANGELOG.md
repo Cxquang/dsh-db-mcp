@@ -39,6 +39,13 @@ report of each version in more detail.
   existed and passed, but no npm script ran it — so a tool the server grew without a
   `TOOL_GROUPS` entry would have vanished from the page and no CI job would have noticed.
   It is part of both `test` and `test:ci` now.
+- **A failure now says why it failed.** A raised error carried a `code` — `not_running`,
+  `timeout`, `mcp_error` — that both audit writers dropped, so every raised failure read as
+  one anonymous exception in the tab and in `logs/audit.jsonl`. Both writers lift it now,
+  and the panel shows it beside the ok/failed pill, so the server being down is
+  distinguishable from a statement being wrong without searching the file. A call refused
+  by a conversation limit also leaves a line at all now: it was returning before anything
+  was written, which left the one refusal a user asks about afterwards untraceable.
 
 ### Documentation
 - **`docs/development.md` lists the suites it was missing.** The command list had no
