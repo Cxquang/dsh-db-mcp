@@ -147,6 +147,109 @@ try {
   check('limit is honoured', limited.body.entries.length === 1)
   check('total stays accurate when the page is smaller', limited.body.total === 2)
 
+  // Paging and search read the whole live file, not the newest 200 lines.
+  const auditLine = (over) => JSON.stringify({
+    at: '2026-11-07T15:00:00.000Z', tool: 'mcp__db__list_tables', ok: true, ms: 5, client: 'panel', ...over,
+  })
+  await writeFile(
+    join(dir, 'logs', 'audit.jsonl'),
+    [
+      // Line 1 is the decoy line: it carries what a *wildcard* reading of the
+      // queries below would match (`axb` for `a_b`, `1000` for `100%`) and a
+      // backslash, which an `ESCAPE '\'` layer would treat as an escape
+      // character — but it carries neither literal `a_b` nor literal `100%`.
+      // Without such a line, a correct implementation (1 hit) and a wildcard
+      // one (2 hits) are indistinguishable, and the check passes on both.
+      auditLine({ tool: 'mcp__db__list_tables', client: 'panel', ms: 5, sql: 'select axb, 1000, C:\\tmp from t' }),
+      auditLine({ tool: 'mcp__db__execute_sql', client: 'dsh-agent', sql: 'select 100% from t', ms: 30 }),
+      auditLine({ tool: 'mcp__db__describe_table', client: 'cursor', ok: false, error: 'boom', ms: 900, sql: "select 'a_b' from t" }),
+      '',
+    ].join('\n'),
+    'utf8',
+  )
+
+  const three = await get('/audit?limit=2')
+  check('a page is cut from the newest end', three.body.entries.length === 2 && three.body.entries[0].tool === 'mcp__db__describe_table')
+  check('total counts every line, matched counts the page source', three.body.total === 3 && three.body.matched === 3)
+
+  const second = await get('/audit?limit=2&offset=2')
+  check('offset skips from the newest end', second.body.entries.length === 1 && second.body.entries[0].tool === 'mcp__db__list_tables')
+  check('matched survives the offset', second.body.matched === 3 && second.body.total === 3)
+
+  const past = await get('/audit?limit=2&offset=99')
+  check('an offset past the end is an empty page, not an error', Array.isArray(past.body.entries) && past.body.entries.length === 0 && past.body.matched === 3)
+
+  const bySql = await get('/audit?query=execute_sql')
+  check('search matches the tool name', bySql.body.matched === 1 && bySql.body.entries[0].tool === 'mcp__db__execute_sql')
+  check('search does not change the total', bySql.body.total === 3)
+
+  const byCase = await get('/audit?query=BOOM')
+  check('search is case-insensitive', byCase.body.matched === 1 && byCase.body.entries[0].error === 'boom')
+
+  // `100%25` is one decoded character, `%`. The decoy line holds `1000`, which a
+  // LIKE reading of `100%` would match as "100 then anything" — so a literal
+  // matcher answers 1 and a wildcard one answers 2. Asserting the count alone
+  // is not enough; the assertion has to name which line survived.
+  const byPct = await get('/audit?query=100%25')
+  check('a percent sign is not a wildcard', byPct.body.matched === 1 && byPct.body.entries[0].sql === 'select 100% from t', JSON.stringify(byPct.body.entries.map((e) => e.sql)))
+  // The decoy line holds `axb`, which a LIKE reading of `a_b` would match as
+  // "a, any one character, b". A literal matcher finds only the third line.
+  const byUnderscore = await get('/audit?query=a_b')
+  check('an underscore is not a wildcard', byUnderscore.body.matched === 1 && byUnderscore.body.entries[0].tool === 'mcp__db__describe_table', JSON.stringify(byUnderscore.body.entries.map((e) => e.tool)))
+  // The decoy line holds `C:\tmp`. An `ESCAPE '\'` layer would read the query
+  // `\` as "the escape character itself" and come back empty; a plain substring
+  // comparison finds the backslash the line actually carries.
+  const byBackslash = await get('/audit?query=%5C')
+  check('a backslash is a character, not an escape', byBackslash.body.matched === 1 && byBackslash.body.entries[0].client === 'panel', JSON.stringify(byBackslash.body.entries.map((e) => e.client)))
+  // A quote is the case that proves there is no query-string round-trip bug:
+  // it must reach the matcher intact and find the literal quote in line 3.
+  const byQuote = await get('/audit?query=%27')
+  check('a quote matches literally', byQuote.body.matched === 1 && byQuote.body.entries[0].tool === 'mcp__db__describe_table', JSON.stringify(byQuote.body.entries.map((e) => e.tool)))
+
+  const blank = await get('/audit?query=%20%20')
+  check('a whitespace-only query filters nothing', blank.body.matched === 3)
+
+  const failed = await get('/audit?outcome=failed')
+  check('outcome=failed keeps only failures', failed.body.matched === 1 && failed.body.entries[0].ok === false)
+  const okOnly = await get('/audit?outcome=ok')
+  check('outcome=ok keeps only successes', okOnly.body.matched === 2)
+  const nonsense = await get('/audit?outcome=banana')
+  check('an unknown outcome means all', nonsense.body.matched === 3)
+
+  const byClient = await get('/audit?client=cursor')
+  check('client is an exact match', byClient.body.matched === 1 && byClient.body.entries[0].client === 'cursor')
+  check('clients keeps every caller while one is selected', JSON.stringify(byClient.body.clients) === JSON.stringify(['cursor', 'dsh-agent', 'panel']), JSON.stringify(byClient.body.clients))
+  const allClients = await get('/audit?outcome=banana')
+  check('clients is sorted and complete', JSON.stringify(allClients.body.clients) === JSON.stringify(['cursor', 'dsh-agent', 'panel']), JSON.stringify(allClients.body.clients))
+  const searched = await get('/audit?query=execute')
+  check('a search narrows the callers it offers', JSON.stringify(searched.body.clients) === JSON.stringify(['dsh-agent']), JSON.stringify(searched.body.clients))
+  const failedOnly = await get('/audit?outcome=failed')
+  check('the outcome filter narrows the callers too', JSON.stringify(failedOnly.body.clients) === JSON.stringify(['cursor']), JSON.stringify(failedOnly.body.clients))
+
+  const combined = await get('/audit?query=execute&outcome=ok&client=dsh-agent')
+  check('query, outcome and client combine', combined.body.matched === 1 && combined.body.entries[0].tool === 'mcp__db__execute_sql')
+
+  for (const bad of ['0', '-3', 'abc', '9999']) {
+    const clamped = await get(`/audit?limit=${bad}`)
+    check(`limit ${bad} clamps into 1..200`, clamped.status === 200 && clamped.body.entries.length >= 1 && clamped.body.entries.length <= 200)
+  }
+  const noMatch = await get('/audit?query=nothing-matches-this')
+  check('no matches is an empty page with matched 0', noMatch.body.matched === 0 && noMatch.body.entries.length === 0 && noMatch.body.total === 3)
+
+  // A log that cannot be read must still say so, and must not read as "no matches".
+  const unreadableDir = await mkdtemp(join(tmpdir(), 'dbmcp-p5-unreadable-'))
+  await mkdir(join(unreadableDir, 'logs', 'audit.jsonl'), { recursive: true })
+  const broken = createHost({ dir: unreadableDir, config: {}, log: () => {}, clientTargets: () => [], legacyVscodeFiles: () => [] })
+  const brokenServer = createServer((request, response) => broken.handle(request, response))
+  await listenForFetch(brokenServer)
+  const brokenBase = `http://127.0.0.1:${brokenServer.address().port}`
+  const brokenAnswer = await fetch(`${brokenBase}/plugins/db-mcp/api/audit?query=x&limit=5`)
+  const brokenBody = await brokenAnswer.json()
+  check('an unreadable log reports ok false and its error', brokenBody.ok === false && typeof brokenBody.error === 'string' && brokenBody.error.length > 0, JSON.stringify(brokenBody))
+  check('an unreadable log has an empty page, not a fabricated one', Array.isArray(brokenBody.entries) && brokenBody.entries.length === 0)
+  await new Promise((resolve) => brokenServer.close(resolve))
+  await rm(unreadableDir, { recursive: true, force: true })
+
   // A tool reports a refusal as ordinary data (`{"ok": false, "error": {...}}`)
   // rather than by raising, and the MCP envelope's own `isError` stays false.
   // Both writers — this Host and the Python child — have to read the payload, or

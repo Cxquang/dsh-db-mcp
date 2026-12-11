@@ -82,6 +82,26 @@ const AUDIT_ROTATED_FILE = "logs/audit.1.jsonl";
 // the name is the one thing both halves have to agree on.
 const CONNECT_HEALTH_FILE = "connect-health.json";
 const AUDIT_LIMIT_BYTES = 512 * 1024;
+// What a search may match on. The statement and the error are the two fields a
+// reader actually hunts for; the rest identify the call that carried them.
+const AUDIT_SEARCH_FIELDS = ["tool", "client", "datasource", "table", "sql", "error", "code"];
+
+function auditHaystack(entry) {
+  const parts = [];
+  for (const field of AUDIT_SEARCH_FIELDS) {
+    const value = entry[field];
+    if (typeof value === "string" && value) parts.push(value);
+  }
+  if (Array.isArray(entry.sources)) {
+    for (const id of entry.sources) if (typeof id === "string" && id) parts.push(id);
+  }
+  return parts.join("\n").toLowerCase();
+}
+
+function auditMatches(entry, query) {
+  // `query` arrives already trimmed and lowercased; blank means no text filter.
+  return !query || auditHaystack(entry).includes(query);
+}
 const PYTHON_CACHE_MS = 30_000;
 /* How much of a running `setup` the page can read back. Two hundred lines
    covers a pip run that resolves a lot of wheels, and the number is small
@@ -3403,7 +3423,24 @@ export function createHost(options = {}) {
     }
   }
 
-  async function readAudit(limit = 20) {
+  async function readAudit(options = {}) {
+    const raw = options && typeof options === "object" ? options : {};
+    const limit = Math.max(1, Math.min(200, Number(raw.limit) || 20));
+    const offset = Math.max(0, Math.min(100000, Math.floor(Number(raw.offset) || 0)));
+    const query = String(raw.query || "").trim().toLowerCase().slice(0, 200);
+    const outcome =
+      raw.outcome === "ok" || raw.outcome === "failed" ? raw.outcome : "";
+    const client = String(raw.client || "").slice(0, 120);
+    const empty = {
+      entries: [],
+      total: 0,
+      matched: 0,
+      clients: [],
+      offset,
+      limit,
+      error: null,
+      rotated: null,
+    };
     // The old file is kept on disk when the live file outgrows its cap. The
     // panel reads only the live file, so tell it the older one is there rather
     // than letting a shortened history look like lost records.
@@ -3411,22 +3448,21 @@ export function createHost(options = {}) {
     const rotated = await stat(rotatedFile)
       .then((info) => (info.isFile() ? rotatedFile : null))
       .catch(() => null);
-    let raw;
+    let rawText;
     try {
-      raw = await readFile(auditFile, "utf8");
+      rawText = await readFile(auditFile, "utf8");
     } catch (error) {
       if (error && error.code === "ENOENT") {
-        return { entries: [], total: 0, error: null, rotated };
+        return { ...empty, rotated };
       }
       return {
-        entries: [],
-        total: 0,
-        error: String((error && error.message) || error),
+        ...empty,
         rotated,
+        error: String((error && error.message) || error),
       };
     }
     const entries = [];
-    for (const line of raw.split("\n")) {
+    for (const line of rawText.split("\n")) {
       if (!line.trim()) continue;
       try {
         entries.push(JSON.parse(line));
@@ -3434,9 +3470,41 @@ export function createHost(options = {}) {
         // skip a torn line
       }
     }
+    // The page source is the newest end of the whole file: the text and outcome
+    // filters narrow it, the caller filter is applied on top, and the offset is
+    // counted from that filtered newest end. `total` stays the raw line count so
+    // the panel can say "12 of 430".
+    const byText = entries.filter((entry) => {
+      if (outcome === "ok" && entry.ok !== true) return false;
+      if (outcome === "failed" && entry.ok !== false) return false;
+      return auditMatches(entry, query);
+    });
+    /* The dropdown is built from this list, so it must not apply the client
+       filter itself — picking one caller would otherwise hide all the others
+       and the selection could never be changed back through the menu. */
+    const clients = [
+      ...new Set(
+        byText.map(
+          (entry) => (typeof entry.client === "string" && entry.client) || "?",
+        ),
+      ),
+    ]
+      .sort()
+      .slice(0, 50);
+    const matchedEntries = client
+      ? byText.filter(
+          (entry) => (typeof entry.client === "string" ? entry.client : "") === client,
+        )
+      : byText;
+    // `entries` is oldest-first after the parse, so the newest end is its tail.
+    const end = Math.max(0, matchedEntries.length - offset);
     return {
-      entries: entries.slice(-Math.max(1, Math.min(200, limit))).reverse(),
+      entries: matchedEntries.slice(Math.max(0, end - limit), end).reverse(),
       total: entries.length,
+      matched: matchedEntries.length,
+      clients,
+      offset,
+      limit,
       error: null,
       rotated,
     };
@@ -5859,18 +5927,14 @@ export function createHost(options = {}) {
           });
         }
         if (route === "/audit") {
-          const limit = Math.min(
-            200,
-            Math.max(
-              1,
-              Number(
-                new URL(request.url, "http://localhost").searchParams.get(
-                  "limit",
-                ),
-              ) || 20,
-            ),
-          );
-          const listing = await readAudit(limit);
+          const search = new URL(request.url, "http://localhost").searchParams;
+          const listing = await readAudit({
+            limit: search.get("limit"),
+            offset: search.get("offset"),
+            query: search.get("query"),
+            outcome: search.get("outcome"),
+            client: search.get("client"),
+          });
           return sendJson(response, 200, {
             ok: listing.error === null,
             ...listing,
