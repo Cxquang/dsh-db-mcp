@@ -253,6 +253,31 @@ class AuditTest(unittest.TestCase):
         self.assertFalse(line["ok"])
         self.assertEqual(line["error"], "RuntimeError: connection lost")
 
+    def test_an_exception_that_carries_a_code_keeps_it(self):
+        # `DbError`, `StoreError` and `WriteBlocked` all carry `code`; the Host
+        # lifts the same field out of a `McpError`, so the two writers agree on
+        # what one call looks like.
+        class Coded(Exception):
+            code = "not_running"
+
+        try:
+            raise Coded("the database MCP server is not running")
+        except Coded as error:
+            line = audit.entry("execute_sql", {"datasource": "pg"}, 0.0, None, error, now=0)
+        self.assertFalse(line["ok"])
+        self.assertEqual(line["code"], "not_running")
+        self.assertEqual(line["error"], "Coded: the database MCP server is not running")
+
+    def test_an_exception_without_a_usable_code_adds_no_code_key(self):
+        class Odd(Exception):
+            code = 7
+
+        try:
+            raise Odd("boom")
+        except Odd as error:
+            line = audit.entry("execute_sql", {"datasource": "pg"}, 0.0, None, error, now=0)
+        self.assertNotIn("code", line)
+
     def test_a_long_statement_is_cut_to_its_head(self):
         line = audit.entry("execute_sql", {"sql": "x" * 5000}, 0.0, {"ok": True}, None, now=0)
         self.assertEqual(len(line["sql"]), audit.MAX_SQL)

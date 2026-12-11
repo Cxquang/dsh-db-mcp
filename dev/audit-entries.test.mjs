@@ -123,6 +123,23 @@ async function main() {
   check('audit line: a single-source call has no sources key', !('sources' in single), JSON.stringify(single))
   check('audit line: a single-source read still counts rows', single.rows === 1, JSON.stringify({ rows: single.rows }))
 
+  // A raised error is the one case that used to lose its reason: the message
+  // was kept, the `code` beside it was not, so `not_running` and `mcp_error`
+  // both arrived as "McpError: ..." and nothing else.
+  const coded = Object.assign(new Error('the database MCP server is not running'), { code: 'not_running' });
+  const raised = auditRecord('execute_sql', { datasource: 'shard-a', sql: 'select 1' }, Date.now() - 2, null, coded, 'dsh-agent');
+  check('audit line: a raised error keeps its code', raised.ok === false && raised.code === 'not_running', JSON.stringify(raised));
+  check('audit line: a raised error keeps its sentence', raised.error === 'the database MCP server is not running', String(raised.error));
+
+  // Not a string is not a code. An object or a number there is a malformed
+  // error, and writing it would put `[object Object]` in the file.
+  const weird = Object.assign(new Error('boom'), { code: 42 });
+  check('audit line: a non-string code is not written', !('code' in auditRecord('execute_sql', { sql: 'select 1' }, Date.now(), null, weird, 'dsh-agent')));
+  check('audit line: an error without a code adds no code key', !('code' in auditRecord('execute_sql', { sql: 'select 1' }, Date.now(), null, new Error('boom'), 'dsh-agent')));
+
+  // A success has no reason to explain, so it must not gain a code either.
+  check('audit line: a successful call carries no code', !('code' in auditRecord('list_tables', { datasource: 'shard-a' }, Date.now(), { parsed: { ok: true } }, null, 'dsh-agent')));
+
   // Strict mode already exited inside requireTestPython; without an
   // interpreter outside CI there is nothing to drive, so report the skip the
   // resolver printed and stop.

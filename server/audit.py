@@ -227,6 +227,12 @@ def entry(name: str, args, started: float, outcome, error, now: float | None = N
         record["confirmCount"] = len(ids)
     if error is not None:
         record["error"] = f"{type(error).__name__}: {error}"
+        # The Host lifts the same field out of a `McpError`. `DbError`,
+        # `StoreError` and `WriteBlocked` all carry `code`, so a raised failure
+        # names its reason instead of arriving as an anonymous traceback line.
+        code = getattr(error, "code", None)
+        if isinstance(code, str) and code.strip():
+            record["code"] = code.strip()
         return record
     # A tool reports a failure as data (`{"ok": false, "error": {...}}`), not by
     # raising, so the code has to be lifted out of the payload.

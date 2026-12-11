@@ -690,8 +690,14 @@ export function auditRecord(name, args, startedAt, outcome, error, client) {
   if (sources) entry.sources = sources;
   if (typeof call.sql === 'string') entry.sql = call.sql.slice(0, 2000);
   if (typeof call.table === 'string') entry.table = call.table;
-  if (error) entry.error = String((error && error.message) || error);
-  else {
+  if (error) {
+    entry.error = String((error && error.message) || error);
+    /* A raised error names its own reason when it carries one — `McpError` does
+       (`not_running`, `timeout`, `mcp_error`). Without it every raised failure
+       reads the same in the tab. Only a real string: a number or an object is a
+       claim the code does not make. */
+    if (typeof error.code === 'string' && error.code) entry.code = error.code;
+  } else {
     const parsed = outcome && outcome.parsed;
     // A write reports how many rows it touched; a read reports how many came back.
     let rows = parsed && (parsed.affectedRows ?? parsed.rowCount ?? (Array.isArray(parsed.rows) ? parsed.rows.length : undefined));
