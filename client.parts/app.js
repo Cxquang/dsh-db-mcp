@@ -11393,6 +11393,7 @@ function groupTables(tables) {
                               { className: entry.ok ? 'dbmcp-audit-ok is-ok' : 'dbmcp-audit-ok is-error' },
                               entry.ok ? t('audit.ok') : t('audit.err'),
                             ),
+                            entry.code ? h('span', { className: 'dbmcp-hint dbmcp-audit-code' }, entry.code) : null,
                             typeof entry.rows === 'number'
                               ? h('span', { className: 'dbmcp-hint' }, t('audit.rows').replace('{n}', String(entry.rows)))
                               : null,

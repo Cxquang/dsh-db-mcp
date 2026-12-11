@@ -1333,6 +1333,12 @@ check('audit client filter: the select is wired to a handler', /dbmcp-audit-clie
 check('audit errors: a failed row is tinted as a whole', /entry\.ok \? null : 'is-error'/.test(source) && /\.dbmcp-audit\.is-error \{/.test(source))
 check('audit slow: over 500ms is yellow, over 1s is red', /Number\(entry\.ms \|\| 0\) > 1000 \? 'is-very-slow' : Number\(entry\.ms \|\| 0\) > 500 \? 'is-slow'/.test(source) && /\.dbmcp-audit\.is-slow \.dbmcp-audit-ms/.test(source) && /\.dbmcp-audit\.is-very-slow \.dbmcp-audit-ms/.test(source))
 
+// A failure's code is the one fact that tells "the server was not running"
+// apart from "your statement was wrong". It is already searchable; showing it
+// turns the tab into something you read instead of something you query. A line
+// without a code must render nothing — not an empty span, not `undefined`.
+check('audit code: a coded failure names its code beside the outcome', /entry\.code \? h\('span', \{ className: 'dbmcp-hint dbmcp-audit-code' \}, entry\.code\) : null/.test(source))
+
 // The share tab exports the whole graph + scenes as one JSON bundle and imports
 // it back through a preview/confirm two-step; an import can be undone by id.
 check('share: the tab renders a single card driven by share state', /const renderShare = \(\) =>/.test(source) && /tab !== 'share' \? null : renderShare\(\)/.test(source))
