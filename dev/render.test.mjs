@@ -1251,6 +1251,13 @@ check('audit sql: it reads as primary ink, not a hint', /color: var\(--dsw-alias
 check('audit sql: a brand rule marks the left edge', /border-left: 3px solid color-mix\(in srgb, var\(--dsw-alias-brand-primary\)/.test(auditSqlRule))
 check('audit sql: a failed call turns that rule red', /\.is-error \{[^}]*border-left-color: color-mix\(in srgb, var\(--dsw-alias-state-error-primary\)/.test(auditSqlRule))
 
+// The search box is a layout, not a second input skin: it reuses `.dbmcp-input`
+// and only says how much room it takes.
+const auditSearchRule = source.slice(source.indexOf('      .dbmcp-audit-search {'), source.indexOf('      .dbmcp-audit-client-filter {'))
+check('audit search: it grows into the free width', /flex: 1 1 220px/.test(auditSearchRule) && /min-width: 0/.test(auditSearchRule), auditSearchRule.slice(0, 120))
+check('audit search: it borrows the panel input, it does not restyle one', !/border:/.test(auditSearchRule) && !/background:/.test(auditSearchRule))
+check('audit search: the toolbar wraps instead of overflowing', /\.dbmcp-audit-toolbar \{/.test(source) && /flex-wrap: wrap/.test(source.slice(source.indexOf('      .dbmcp-audit-toolbar {'), source.indexOf('      .dbmcp-audit-client-filter {'))))
+
 // A shared endpoint is reached by the agent, the panel and outside clients, so a
 // row has to say which one called. The caller rides beside the tool name and is
 // quieter than it — the tool is what you scan, the caller is what you check after.

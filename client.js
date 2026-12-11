@@ -2327,6 +2327,22 @@ window.__ModuleLoader__.load({
         margin-bottom: 2px;
         align-items: center;
       }
+      /* The search row takes the full width above the chips; the box grows and
+         the clear button keeps its own size. Wrapping matters on a narrow card:
+         the box never pushes the button off the edge. */
+      .dbmcp-audit-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 8px;
+        margin-bottom: 6px;
+      }
+      /* A layout rule, not a skin: the box keeps the .dbmcp-input border and
+         surface and only says how much room it may take. */
+      .dbmcp-audit-search {
+        flex: 1 1 220px;
+        min-width: 0;
+      }
       .dbmcp-audit-client-filter {
         margin-left: auto;
         max-width: 200px;
