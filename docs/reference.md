@@ -25,7 +25,7 @@ are `GET`; every mutation is `POST` (the same-origin check compares `Origin` wit
 | `GET /settings` · `POST /settings` | global write switch, audit switch, row limits, the long-text setting and the `cost` thresholds (`{ cost?: { slowMs?, timingWindow?, trustSamples?, bigTableRows? } }`; a partial patch keeps the rest). A value the field cannot hold — a switch that is not `true`/`false`, a limit out of its range, a section that is not an object — is refused with `400 bad_setting` instead of being coerced or clamped; the unknown field names are listed in `error` and the stored value is left alone |
 | `GET /scopes` · `POST /scopes` | per-conversation data-source limits (`{ session, datasources }`; an empty list lifts the limit). `GET` returns `{ sessions, archived }`, each row `{ session, ids, updatedAt, title }` — `title` is the conversation's folded title when the host can read it, else `null`; `archived` holds the limits parked by archiving |
 | `POST /scopes/delete` · `POST /scopes/clear` | drop one conversation's limit (`{ session }`) or every limit at once; both return what they removed. Deleting also drops the parked copy, so unarchiving cannot resurrect it |
-| `GET /audit?limit=N` | tail of the tool-call audit log (default 20, max 200), plus `file` (the path it read) and `rotated` (the `audit.1.jsonl` beside it, or `null` when nothing has rotated). The panel shows `rotated` as a note rather than silently dropping what is in it |
+| `GET /audit?limit=N&offset=M&query=Q&outcome=ok\|failed&client=C` | one page of the tool-call audit log, newest first: `limit` (default 20, max 200), `offset` (lines to skip from the newest end of the matching set), `query` (case-insensitive substring over `tool`, `client`, `datasource`, `table`, `sql`, `error`, `code` and every `sources[]` entry — `%`, `_` and quotes are literal, and a blank query filters nothing), `outcome` (`ok` / `failed`; anything else means all), and `client` (exact recorded name). Answers `entries`, `total` (every parsable line, filters ignored), `matched` (lines passing every filter), `clients` (the sorted distinct callers among the lines matching `query` and `outcome`, at most 50 — the `client` filter is deliberately left out so the dropdown can still offer the other callers), `offset`, `limit`, `file` (the path it read) and `rotated` (the `audit.1.jsonl` beside it, or `null` when nothing has rotated). The rotated file is reported, never searched |
 | `GET /python/env` · `GET /python/status` | interpreter, venv path, installed driver versions |
 | `POST /python/setup` | create the venv and install `server/requirements.txt` |
 | `POST /reveal` | open the plugin's own folder in the file manager (`{ which }` is `docs` or `runtime`); any other name is refused with `400`, so it cannot be pointed at an arbitrary path |
@@ -1256,6 +1256,11 @@ walk is one click away.
 A multi-source call (`mcp__db__execute_sql_many`) writes the same line with `sources`
 — the list of ids it named — in place of the single `datasource`, and `rows` carries
 the merged count (the sum, when every source reported one).
+
+The panel reads and searches **the live file only**: `total`, `matched` and the
+search all cover `audit.jsonl`, while `audit.1.jsonl` is a hint that older calls exist
+rather than a second source. That is deliberate — the two counts then always describe
+one file — and it is why a rotated file is reported in the card but never paged into.
 
 The writer is the Python process that ran the call. `DB_MCP_AUDIT=1` in the child's
 environment marks it as the one owning the file: the Host sets it for its HTTP child, and

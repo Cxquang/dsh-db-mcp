@@ -21,6 +21,19 @@ report of each version in more detail.
 
 ## [Unreleased]
 
+### Added
+- **The audit tab pages and searches the whole log.** It used to load the newest 12
+  lines and filter them in the browser, so anything older than the 200-line window
+  could not be reached at all — and a caller from an older page disappeared from the
+  client dropdown. `GET /audit` now takes `offset`, `query`, `outcome` and `client`,
+  and answers with `matched` (the filtered count, beside the unchanged `total`) and
+  `clients` (the callers the filters admit, so the dropdown no longer reflects only
+  the page on screen). The search box matches any text a call left behind — tool,
+  caller, source, table, statement, error — case-insensitively, with `%`, `_` and
+  quotes treated literally, and it settles for 250 ms before asking. No database was
+  added: the file rotates at 512 KiB, which caps it near 2300 lines and about 40 ms of
+  parsing.
+
 ### Fixed
 - **The tools card's grouping is now covered by `npm test`.** `dev/tool-groups.test.mjs`
   existed and passed, but no npm script ran it — so a tool the server grew without a
