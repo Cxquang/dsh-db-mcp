@@ -3952,6 +3952,12 @@ function groupTables(tables) {
       })
       const [auditLoaded, setAuditLoaded] = React.useState(false)
       const [auditBusy, setAuditBusy] = React.useState(false)
+      const AUDIT_SEARCH_DEBOUNCE = 250
+      // The text in the box. It is deliberately separate from
+      // `auditQuery.query`, which holds the term the answer was fetched with:
+      // the two differ for the length of one debounce, and that difference is
+      // what keeps a request per keystroke from ever happening.
+      const [auditSearch, setAuditSearch] = React.useState('')
       const [env, setEnv] = React.useState(null)
       const [installing, setInstalling] = React.useState(false)
       /* The lines `setup` has printed so far. Kept in state rather than in a
@@ -4328,6 +4334,18 @@ function groupTables(tables) {
       React.useEffect(() => {
         if (tab === 'audit' && !auditLoaded) void loadAudit({ offset: 0 })
       }, [tab, auditLoaded, loadAudit])
+
+      /* A keystroke is not a request. The box settles for a moment and only
+         then asks, so typing "dbmcp" costs one round trip instead of six. */
+      React.useEffect(() => {
+        const handle = setTimeout(() => {
+          if (!auditLoaded) return
+          const settled = auditSearch.trim()
+          if (settled === auditQuery.query) return
+          void loadAudit({ query: settled, offset: 0 })
+        }, AUDIT_SEARCH_DEBOUNCE)
+        return () => clearTimeout(handle)
+      }, [auditSearch, auditQuery.query, auditLoaded, loadAudit])
 
       /* The next slice is asked for by offset: the Host filters and pages the
          whole file, so "load more" reaches entries the newest page never held. */
@@ -11270,6 +11288,27 @@ function groupTables(tables) {
                 },
                 h(
                   'div',
+                  { className: 'dbmcp-audit-toolbar' },
+                  h('input', {
+                    className: 'dbmcp-input dbmcp-audit-search',
+                    type: 'search',
+                    value: auditSearch,
+                    placeholder: t('audit.search'),
+                    'aria-label': t('audit.search'),
+                    title: t('audit.searchHint'),
+                    onChange: (event) => setAuditSearch(event.target.value),
+                  }),
+                  auditQuery.query
+                    ? h('button', {
+                        className: 'dbmcp-btn is-small',
+                        type: 'button',
+                        title: t('audit.searchClear'),
+                        onClick: () => { setAuditSearch(''); void loadAudit({ query: '', offset: 0 }) },
+                      }, t('audit.searchClear'))
+                    : null,
+                ),
+                h(
+                  'div',
                   { className: 'dbmcp-chips dbmcp-audit-filters' },
                   auditFilters.map((filter) =>
                     h(
@@ -11361,6 +11400,7 @@ function groupTables(tables) {
                         auditBusy ? t('audit.loadingMore') : t('audit.loadMore'),
                       )
                     : null,
+                  h('p', { className: 'dbmcp-hint' }, t('audit.showing').replace('{shown}', String(audit.entries.length)).replace('{matched}', String(audit.matched))),
                   h('p', { className: 'dbmcp-hint' }, t('audit.hint')),
                   h('p', { className: 'dbmcp-hint' }, t('audit.tz').replace('{zone}', zoneLabel())),
                   audit.file ? h('p', { className: 'dbmcp-hint' }, `${t('audit.file')}: ${audit.file}`) : null,

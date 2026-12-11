@@ -1268,6 +1268,16 @@ check('audit paging: a page is fetched by offset, bounded by AUDIT_PAGE', /const
 check('audit paging: the request builder omits an empty filter', /if \(state\.query\) params\.set\('query', state\.query\)/.test(source) && /if \(state\.outcome\) params\.set\('outcome', state\.outcome\)/.test(source) && /if \(state\.client\) params\.set\('client', state\.client\)/.test(source))
 check('audit paging: the button reports a busy state', /auditBusy \? t\('audit\.loadingMore'\) : t\('audit\.loadMore'\)/.test(source))
 
+// The search box is the point of the feature: it reaches the whole file, it
+// settles before it asks, and it says how much of the log matched.
+check('audit search: the card carries a search box', /className: 'dbmcp-input dbmcp-audit-search'/.test(source) && /placeholder: t\('audit\.search'\)/.test(source))
+check('audit search: typing settles before it asks', /const AUDIT_SEARCH_DEBOUNCE = 250/.test(source) && /const handle = setTimeout\(/.test(source) && /clearTimeout\(handle\)/.test(source) && source.slice(source.indexOf('const handle = setTimeout('), source.indexOf('}, AUDIT_SEARCH_DEBOUNCE)')).includes('auditSearch'))
+check('audit search: a settled term goes to the first page', /const settled = auditSearch\.trim\(\)/.test(source) && /settled === auditQuery\.query/.test(source) && /loadAudit\(\{ query: settled, offset: 0 \}\)/.test(source))
+check('audit search: the meaning is on hover', /audit\.searchHint/.test(source))
+check('audit search: it reports how much of the log matched', /audit\.matched/.test(source) && /audit\.showing/.test(source))
+check('audit search: an empty box sends no query', /if \(state\.query\) params\.set\('query', state\.query\)/.test(source))
+check('audit search: the term is cleared through the same builder', /setAuditSearch\(''\)[\s\S]{0,120}loadAudit\(\{ query: ''/.test(source))
+
 // The log keeps growing while the panel is open, so the card carries a refresh
 // that re-reads it in place — without a full reload, and without throwing away
 // how many older entries the reader has already revealed with "load more".
