@@ -1137,10 +1137,20 @@ export function createBridge({
           render: (_args, value) => [{ type: 'text', text: renderResult(value) }],
         },
         execute: async (args, exec) => {
+          const startedAt = Date.now();
           const call = args && typeof args === 'object' ? args : {};
           const allowed = await allowedSources(exec);
           const scoped = applyScope(allowed, tool.name, call);
-          if (scoped.error) return scoped.error;
+          if (scoped.error) {
+            /* Wrapped in `{ parsed }` because that is the shape `auditRecord`
+               reads a payload out of — the same shape `invoke` hands it after a
+               call. `auditOk` then sees `parsed.ok === false`, and the code and
+               the sentence are lifted from `parsed.error` exactly as they are
+               for a refusal that came back over the wire. No `client`: this path
+               is always the agent. */
+            auditEntry(tool.name, call, startedAt, { parsed: scoped.error }, null);
+            return scoped.error;
+          }
           const result = await invoke(tool.name, withoutManualPress(tool.name, scoped.args));
           let value = result.parsed;
           if (!value) value = result.text ? { ok: true, text: result.text } : { ok: true, content: result.content ?? [] };

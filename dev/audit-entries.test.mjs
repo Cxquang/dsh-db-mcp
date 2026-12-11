@@ -220,13 +220,23 @@ async function main() {
     // MCP envelope's `isError` stays false. The line it builds has to agree with
     // the one Python would have written for the same call.
     const collected = [];
-    const service = { register: () => () => {} };
+    const specs = new Map();
+    const service = {
+      register: (spec) => {
+        specs.set(spec.name, spec);
+        return () => {};
+      },
+    };
     const bridge = createBridge({
       ctx: { effect: (fn) => fn(), get: () => service, tools: service },
       config: { pythonPath: python },
       packageDir,
       runtimeDir: dir,
       settings: async () => ({ allowWrite: false, disabledTools: [], limits: {} }),
+      /* One conversation limited to `shard-a`. `bridge.call` below never reads
+         this; only the published tool's `execute` does, which is the path the
+         limit is enforced on. */
+      scope: async () => ({ sessions: { 'session-a': { ids: ['shard-a'] } } }),
       audit: (entry) => collected.push(entry),
     });
     try {
@@ -242,6 +252,41 @@ async function main() {
       )
       check('Host writer: the caller is named', collected[0]?.client === 'dsh-agent', String(collected[0]?.client))
       check('Host writer: nothing reached the shared file', readLines(dir).length === lines.length, `lines=${readLines(dir).length}`)
+
+      // The limit is enforced before the call leaves, so the server never sees
+      // it — and the refusal is still the answer the model got. A tab that shows
+      // nothing for it cannot tell "never asked" from "asked and told no".
+      const refusalSpec = specs.get('mcp__db__execute_sql');
+      const refused = await refusalSpec.execute(
+        { datasource: 'ghost', sql: 'select 1' },
+        { agent: { id: 'session-a' } },
+      );
+      check(
+        'scope refusal: the call is refused with user_error',
+        refused?.ok === false && refused?.error?.code === 'user_error',
+        JSON.stringify(refused).slice(0, 120),
+      );
+      check('scope refusal: exactly one more line', collected.length === 2, `lines=${collected.length}`);
+      check('scope refusal: the line is a failure', collected[1]?.ok === false, JSON.stringify(collected[1]));
+      check('scope refusal: the line carries the code', collected[1]?.code === 'user_error', JSON.stringify(collected[1]));
+      check('scope refusal: the line keeps the sentence', typeof collected[1]?.error === 'string' && collected[1].error.length > 0, JSON.stringify(collected[1]));
+      check('scope refusal: the line names the caller', collected[1]?.client === 'dsh-agent', String(collected[1]?.client));
+      check('scope refusal: the statement shape is kept', collected[1]?.sql === 'select 1', String(collected[1]?.sql));
+
+      // A fan-out that names one allowed source and one it may not use: still a
+      // refusal, still one line, and the line names both sources asked for — the
+      // same `sources` an accepted fan-out would carry.
+      const fanSpec = specs.get('mcp__db__execute_sql_many');
+      await fanSpec.execute(
+        { sql: 'select 1', datasources: ['shard-a', 'ghost'] },
+        { agent: { id: 'session-a' } },
+      );
+      check('scope refusal: a mixed fan-out writes one line', collected.length === 3, `lines=${collected.length}`);
+      check(
+        'scope refusal: the fan-out line names the sources asked for',
+        Array.isArray(collected[2]?.sources) && collected[2].sources.join(',') === 'shard-a,ghost',
+        JSON.stringify(collected[2]?.sources),
+      );
     } finally {
       await bridge.dispose?.().catch(() => {})
     }
