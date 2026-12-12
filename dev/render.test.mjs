@@ -1325,6 +1325,16 @@ check('audit race: every request takes a number', /const auditSeq = React\.useRe
 check('audit race: a stale answer is dropped', /if \(ticket !== auditSeq\.current\) return/.test(source))
 check('audit paging: every page replaces the one before', /const page = payload\.entries \|\| \[\]/.test(source) && /entries: page,/.test(source) && !/\[\.\.\.current\.entries, \.\.\.page\]/.test(source))
 
+// The connection deadline and the retry pause decide whether a tool answers at
+// all, so their card belongs on the Tools page beside the other settings that
+// apply to every call — not on Share under a "catalog refresh" heading. The save
+// has to be announced where the reader is looking: the Share page's banner is
+// only drawn on that tab, so a card moved without its notice would save silently.
+check('catalog limits: the card is mounted on the Tools page', /tab !== 'tools' \? null : renderCatalogLimits\(\)/.test(source))
+check('catalog limits: it is no longer mounted on Share', !/tab !== 'share' \? null : renderCatalogLimits\(\)/.test(source))
+check('catalog limits: a save is announced where the reader can see it', /setNotice\(\{ message: t\('catalog\.saved'\), isError: false \}\)/.test(source) && !/setShareNotice\(t\('catalog\.saved'\)\)/.test(source))
+check('catalog limits: the rules still come from the host, bounds included', /const CATALOG_RULES = catalogRulesFrom\(tools\)/.test(source) && /CATALOG_RULES\.map\(\(rule\)/.test(source) && /min: rule\.min/.test(source))
+
 // A failed call is the one you came looking for: filter for it and tint the
 // whole row. Slow calls colour their duration without hiding the other facts.
 // Filters are applied by the Host, so they cover the whole file and not just

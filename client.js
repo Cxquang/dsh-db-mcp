@@ -342,8 +342,8 @@ window.__ModuleLoader__.load({
         'cost.bigTableRowsUnit': 'rows',
         'cost.bigTableRowsHint': 'Above this many rows an unindexed column is treated as a full table scan, and tracing asks before running that step. Row counts come from the catalog, never count(*).',
         'cost.saved': 'Cost threshold saved.',
-        'catalog.title': 'Catalog refresh limits',
-        'catalog.hint': 'How long refreshing the cached directory may take. A table slower than its own limit, or one the run never reached, is reported as "not checked" — unknown, not missing. Change these if a real database needs longer than five seconds for one table.',
+        'catalog.title': 'Catalog and connection limits',
+        'catalog.hint': 'How long reading the cached directory may take, and how long a connection waits for a server that accepts but never answers. A table slower than its own limit, or one the run never reached, is reported as "not checked" — unknown, not missing. The connection deadline and the retry pause apply to every tool, not only a refresh.',
         'catalog.perTableMs': 'One table',
         'catalog.perTableMsUnit': 'ms',
         'catalog.perTableMsHint': 'A table that takes longer than this is left unread and listed as not checked. Five seconds is generous for a catalog lookup; raise it only if a real database disagrees.',
@@ -359,7 +359,7 @@ window.__ModuleLoader__.load({
         'catalog.connectCooldownMs': 'Retry pause',
         'catalog.connectCooldownMsUnit': 'ms',
         'catalog.connectCooldownMsHint': 'After a data source fails to answer, its next connection attempts fail immediately for this long, saying how many seconds are left, instead of each waiting out the deadline again. One source pausing never affects another. 0 turns the pause off.',
-        'catalog.saved': 'Catalog limit saved.',
+        'catalog.saved': 'Limit saved.',
         'scopes.title': 'Conversation limits',
         'scopes.empty': 'No conversation is limited — every session can reach every data source.',
         'scopes.summary': '{n} conversation(s) limited · {rules} rule(s)',
@@ -1227,8 +1227,8 @@ window.__ModuleLoader__.load({
         'cost.bigTableRowsUnit': '行',
         'cost.bigTableRowsHint': '超过这个行数的表，无索引列会被当成全表扫描，追踪到这一步会先问一句再跑。行数取自数据库目录统计，绝不是 count(*)。',
         'cost.saved': '代价阈值已保存。',
-        'catalog.title': '目录刷新限制',
-        'catalog.hint': '刷新目录缓存最多花多久。单表超过自己的限制、或整轮没轮到，都记为"未检查"——是未知，不是缺失。真实库单表超过五秒再调大。',
+        'catalog.title': '目录与连接限制',
+        'catalog.hint': '读缓存目录最多花多久，以及连接等待一个「接受却不回应」的服务端多久。单表超过自己的限制、或整轮没轮到，都记为"未检查"——是未知，不是缺失。连接超时与重试间隔作用于所有工具，不只刷新。',
         'catalog.perTableMs': '单表',
         'catalog.perTableMsUnit': '毫秒',
         'catalog.perTableMsHint': '一张表读得比这久就放弃，记为未检查。目录查询五秒已经很宽松；只有真库确实更慢才调大。',
@@ -1244,7 +1244,7 @@ window.__ModuleLoader__.load({
         'catalog.connectCooldownMs': '重试间隔',
         'catalog.connectCooldownMsUnit': '毫秒',
         'catalog.connectCooldownMsHint': '某个数据源连不上之后，在这么长时间内它的新连接尝试会立刻失败并提示还剩几秒，不再各自等一遍超时；一个源暂停不影响其它源。设为 0 关闭。',
-        'catalog.saved': '目录限制已保存。',
+        'catalog.saved': '限制已保存。',
         'scopes.title': '会话访问范围',
         'scopes.empty': '没有会话被限制——每个会话都能访问所有数据源。',
         'scopes.summary': '{n} 个会话受限 · 共 {rules} 条规则',
@@ -11697,7 +11697,7 @@ function groupTables(tables) {
         }
       }
 
-      /** Save one catalog refresh limit; the server clamps it to the same range. */
+      /** Save one catalog or connection limit; the server clamps it to the same range. */
       const commitCatalogLimit = async (rule) => {
         const raw = Number(catalogDraft[rule.key])
         if (!Number.isInteger(raw) || raw < rule.min || raw > rule.max) {
@@ -11710,11 +11710,13 @@ function groupTables(tables) {
         try {
           await apiPost('/settings', { catalog: next })
           setCatalogDraft({ ...catalogDraft, [rule.key]: undefined })
-          setShareNotice(t('catalog.saved'))
+          /* This card lives on Tools, but the Share banner is drawn only on the
+             Share tab — a save announced there would happen in silence. */
+          setNotice({ message: t('catalog.saved'), isError: false })
           await load()
         } catch (error) {
           setCatalogDraft({ ...catalogDraft, [rule.key]: String(catalogValues[rule.key]) })
-          setShareError(String((error && error.message) || error))
+          setNotice({ message: String((error && error.message) || error), isError: true })
         }
       }
 
@@ -13483,11 +13485,13 @@ function groupTables(tables) {
          edge cheap? They set what counts as slow, how many measurements are kept,
          how many are needed before an edge is trusted, and how large a table has
          to be before an unindexed column means a full scan worth asking about. */
-      /* The catalog refresh limits: how long one table may take, and how long the
-         whole run may take. A single slow table used to hold the connection until
+      /* The catalog refresh limits, and the two numbers that decide whether any
+         tool answers at all: how long a driver waits for a server that accepts
+         but never answers, and how long a failed source is left alone before it
+         is tried again. A single slow table used to hold the connection until
          the engine's thirty-second statement timeout; a graph with hundreds of
-         tables could run for minutes. Tables that exceed either limit land in
-         "not checked", which the Share page reports apart from "gone". */
+         tables could run for minutes. Tables that exceed either refresh limit
+         land in "not checked", which the Share page reports apart from "gone". */
       const renderCatalogLimits = () =>
         h(
           Card,
@@ -16762,9 +16766,9 @@ function groupTables(tables) {
           tab !== 'clients' ? null : renderClients(),
           tab !== 'tools' ? null : renderTools(),
           tab !== 'tools' ? null : renderResults(),
+          tab !== 'tools' ? null : renderCatalogLimits(),
           tab !== 'share' ? null : renderShare(),
           tab !== 'share' ? null : renderDatasourceShare(),
-          tab !== 'share' ? null : renderCatalogLimits(),
           tab !== 'audit'
             ? null
             : h(

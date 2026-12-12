@@ -6300,7 +6300,7 @@ function groupTables(tables) {
         }
       }
 
-      /** Save one catalog refresh limit; the server clamps it to the same range. */
+      /** Save one catalog or connection limit; the server clamps it to the same range. */
       const commitCatalogLimit = async (rule) => {
         const raw = Number(catalogDraft[rule.key])
         if (!Number.isInteger(raw) || raw < rule.min || raw > rule.max) {
@@ -6313,11 +6313,13 @@ function groupTables(tables) {
         try {
           await apiPost('/settings', { catalog: next })
           setCatalogDraft({ ...catalogDraft, [rule.key]: undefined })
-          setShareNotice(t('catalog.saved'))
+          /* This card lives on Tools, but the Share banner is drawn only on the
+             Share tab — a save announced there would happen in silence. */
+          setNotice({ message: t('catalog.saved'), isError: false })
           await load()
         } catch (error) {
           setCatalogDraft({ ...catalogDraft, [rule.key]: String(catalogValues[rule.key]) })
-          setShareError(String((error && error.message) || error))
+          setNotice({ message: String((error && error.message) || error), isError: true })
         }
       }
 
@@ -8086,11 +8088,13 @@ function groupTables(tables) {
          edge cheap? They set what counts as slow, how many measurements are kept,
          how many are needed before an edge is trusted, and how large a table has
          to be before an unindexed column means a full scan worth asking about. */
-      /* The catalog refresh limits: how long one table may take, and how long the
-         whole run may take. A single slow table used to hold the connection until
+      /* The catalog refresh limits, and the two numbers that decide whether any
+         tool answers at all: how long a driver waits for a server that accepts
+         but never answers, and how long a failed source is left alone before it
+         is tried again. A single slow table used to hold the connection until
          the engine's thirty-second statement timeout; a graph with hundreds of
-         tables could run for minutes. Tables that exceed either limit land in
-         "not checked", which the Share page reports apart from "gone". */
+         tables could run for minutes. Tables that exceed either refresh limit
+         land in "not checked", which the Share page reports apart from "gone". */
       const renderCatalogLimits = () =>
         h(
           Card,
@@ -11365,9 +11369,9 @@ function groupTables(tables) {
           tab !== 'clients' ? null : renderClients(),
           tab !== 'tools' ? null : renderTools(),
           tab !== 'tools' ? null : renderResults(),
+          tab !== 'tools' ? null : renderCatalogLimits(),
           tab !== 'share' ? null : renderShare(),
           tab !== 'share' ? null : renderDatasourceShare(),
-          tab !== 'share' ? null : renderCatalogLimits(),
           tab !== 'audit'
             ? null
             : h(
