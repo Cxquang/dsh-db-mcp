@@ -58,6 +58,10 @@ report of each version in more detail.
   settings that apply to every call. A save is announced on the panel's own notice line, which
   is drawn on every tab, instead of the Share page's banner — a reader who moved the card but
   not the notice would have watched every save happen in silence.
+- **The Share page no longer points at controls that left.** Its refresh result still
+  said "change them below" after the five numbers moved to the Tools page, and the card
+  that holds them never said when the three refresh budgets take effect. Both sentences
+  are corrected, in both languages, and a test now fails on the old wording.
 
 ### Fixed
 - **The tools card's grouping is now covered by `npm test`.** `dev/tool-groups.test.mjs`

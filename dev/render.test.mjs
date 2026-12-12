@@ -1335,6 +1335,28 @@ check('catalog limits: it is no longer mounted on Share', !/tab !== 'share' \? n
 check('catalog limits: a save is announced where the reader can see it', /setNotice\(\{ message: t\('catalog\.saved'\), isError: false \}\)/.test(source) && !/setShareNotice\(t\('catalog\.saved'\)\)/.test(source))
 check('catalog limits: the rules still come from the host, bounds included', /const CATALOG_RULES = catalogRulesFrom\(tools\)/.test(source) && /CATALOG_RULES\.map\(\(rule\)/.test(source) && /min: rule\.min/.test(source))
 
+// The five numbers moved to the Tools page, so the Share page's refresh line
+// must stop promising controls "below" it — there are none. Both sentences are
+// held here because i18n parity compares keys, not values: a fix applied to one
+// language and not the other passes every existing check.
+const shareLimitsCopy = (block) => (block.match(/'share\.refreshLimits':\s*'([^']*)'/) || [])[1] || ''
+const enDict = source.slice(source.indexOf('en: {'), source.indexOf('zh: {'))
+const zhDict = source.slice(source.indexOf('zh: {'), source.indexOf('\n      },', source.indexOf('zh: {')))
+check(
+  'catalog limits: the Share line points at the Tools page instead of at nothing',
+  /Tools page/.test(shareLimitsCopy(enDict)) &&
+    /工具/.test(shareLimitsCopy(zhDict)) &&
+    !/change them below/i.test(shareLimitsCopy(enDict)) &&
+    !/可在下方调整/.test(shareLimitsCopy(zhDict)),
+)
+check(
+  'catalog limits: the Share line still reports both budgets',
+  /\{perTable\}/.test(shareLimitsCopy(enDict)) &&
+    /\{total\}/.test(shareLimitsCopy(enDict)) &&
+    /\{perTable\}/.test(shareLimitsCopy(zhDict)) &&
+    /\{total\}/.test(shareLimitsCopy(zhDict)),
+)
+
 // A failed call is the one you came looking for: filter for it and tint the
 // whole row. Slow calls colour their duration without hiding the other facts.
 // Filters are applied by the Host, so they cover the whole file and not just
