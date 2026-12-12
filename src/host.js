@@ -83,6 +83,11 @@ const AUDIT_SEGMENT_RE = /^audit\.(\d+)\.jsonl$/;
    segments is about ninety-seven days at the measured 967 calls a day, 20 MB and
    154 ms. Past that the answer says so rather than growing without limit. */
 const AUDIT_READ_SEGMENTS_MAX = 40;
+/* What the settings field may hold. Zero keeps everything forever, which is the
+   default. The ceiling is far above the forty a read parses on purpose: keeping
+   files is not the same decision as reading them, and a bound that silently
+   deleted on write would make the setting a lie. */
+const AUDIT_SEGMENT_RETENTION_MAX = 200;
 // Named here as well as in `server/store.py`: the host only reads the file, and
 // the name is the one thing both halves have to agree on.
 const CONNECT_HEALTH_FILE = "connect-health.json";
@@ -2920,6 +2925,15 @@ export function createHost(options = {}) {
       // Writes stay off until somebody deliberately turns them on for a source.
       allowWrite: value.allowWrite === true,
       auditLog: value.auditLog !== false,
+      /* Zero means keep every segment forever, which is the default: deleting
+         audit history is data loss and happens only when someone asks for it. */
+      auditRetentionSegments: numberField(
+        value,
+        "auditRetentionSegments",
+        0,
+        AUDIT_SEGMENT_RETENTION_MAX,
+        0,
+      ),
       // The HTTP endpoint is on by default: it is what outside MCP clients talk to.
       httpEnabled: value.httpEnabled !== false,
       disabledTools: Array.isArray(value.disabledTools)
@@ -3053,6 +3067,17 @@ export function createHost(options = {}) {
     const rebuilt = {
       allowWrite: booleanSetting(patch, "allowWrite", current.allowWrite, ignored),
       auditLog: booleanSetting(patch, "auditLog", current.auditLog, ignored),
+      /* Here the label and the `rejected` list matter: this is the call that has
+         to tell the caller its count was refused instead of dropping it. */
+      auditRetentionSegments: numberField(
+        patch,
+        "auditRetentionSegments",
+        0,
+        AUDIT_SEGMENT_RETENTION_MAX,
+        current.auditRetentionSegments,
+        "auditRetentionSegments",
+        rejected,
+      ),
       httpEnabled: booleanSetting(
         patch,
         "httpEnabled",
@@ -3101,6 +3126,12 @@ export function createHost(options = {}) {
       httpPort: port,
       updatedAt: isoNow(),
     };
+    /* A new count is not a note for the next rotation: apply it now, or a reader
+       who just asked to keep thirty segments would still see ninety. Placed before
+       the write on purpose — a prune that throws must not leave the file
+       half-written, and the `.catch` keeps a failed unlink from refusing the
+       setting itself. */
+    await pruneAuditSegments(rebuilt.auditRetentionSegments).catch(() => []);
     const next = keepUnknown(await readJson(settingsFile), rebuilt);
     await writeJsonAtomic(settingsFile, next, 0o600);
     // The caller (panel, CLI) gets the normalized view it asked about; the extra
@@ -3421,11 +3452,55 @@ export function createHost(options = {}) {
       });
       const info = await stat(auditFile).catch(() => null);
       if (info && info.size > AUDIT_LIMIT_BYTES) {
-        await rename(auditFile, join(dir, AUDIT_ROTATED_FILE)).catch(() => {});
+        // Numbered, never overwritten: `audit.1.jsonl` is the first rotation ever,
+        // and each later one takes the next free number. A race that loses its
+        // rename leaves its lines in the live file, the same degradation as before.
+        const name = await nextSegmentName();
+        await rename(auditFile, join(dir, "logs", name)).catch(() => {});
+        await pruneAuditSegments(settings.auditRetentionSegments).catch(() => []);
       }
     } catch {
       // Auditing must never break a tool call.
     }
+  }
+
+  /* Rotation never overwrites: each one takes one number above the highest
+     already on disk, so `audit.1.jsonl` stays the first rotation forever. */
+  async function nextSegmentName() {
+    const names = await readdir(join(dir, "logs")).catch(() => []);
+    let highest = 0;
+    for (const name of names) {
+      const match = AUDIT_SEGMENT_RE.exec(name);
+      if (match) highest = Math.max(highest, Number(match[1]));
+    }
+    return `audit.${highest + 1}.jsonl`;
+  }
+
+  /* Retention is a count of segments, not an age: the oldest numbers go first and
+     the live file is never a candidate. Zero (or below) is "keep everything" and
+     costs no directory read, so the default adds nothing to a write. */
+  async function pruneAuditSegments(keep) {
+    const limit = Math.trunc(Number(keep) || 0);
+    if (limit <= 0) return [];
+    const names = await readdir(join(dir, "logs")).catch(() => []);
+    const numbered = [];
+    for (const name of names) {
+      const match = AUDIT_SEGMENT_RE.exec(name);
+      if (match) numbered.push({ name, k: Number(match[1]) });
+    }
+    numbered.sort((left, right) => left.k - right.k);
+    const removed = [];
+    // Ascending k is oldest first, so everything before the last `limit` entries
+    // is the tail a segment count expires.
+    for (const item of numbered.slice(0, Math.max(0, numbered.length - limit))) {
+      try {
+        await rm(join(dir, "logs", item.name), { force: true });
+        removed.push(item.name);
+      } catch {
+        // Another writer may hold it; the next rotation tries again.
+      }
+    }
+    return removed;
   }
 
   /* Every rotation segment this install still has, oldest first, with the live
@@ -6164,6 +6239,7 @@ export function createHost(options = {}) {
         const settings = await writeSettings({
           allowWrite: payload.allowWrite,
           auditLog: payload.auditLog,
+          auditRetentionSegments: payload.auditRetentionSegments,
           disabledTools: payload.disabledTools,
           limits: payload.limits,
           textPolicy: payload.textPolicy,
@@ -6632,6 +6708,10 @@ export function createHost(options = {}) {
       clientTargets: targetsOf(),
     },
     __test: {
+      /* The rotation is only observable through the writer, and the writer is not
+         on an HTTP route: exposing it here is what keeps the numbering testable
+         without spawning a Python child or timing a real 512 KiB file. */
+      appendAudit,
       parseJdbcUrl,
       parseOracleUrl,
       mapDBeaverConnection,

@@ -294,6 +294,59 @@ try {
   }
   await writeFile(join(dir, 'logs', 'audit.jsonl'), '', 'utf8')
 
+  // --- rotation numbers its output ----------------------------------------
+  // `appendAudit` returns early while the log is switched off, and the audit block
+  // above turned it off — so switch it back on, or the rotation below cannot run.
+  await post('/settings', { auditLog: true })
+  const settingsBefore = (await get('/settings')).body.settings
+  check('retention defaults to keeping everything', settingsBefore.auditRetentionSegments === 0, String(settingsBefore.auditRetentionSegments))
+
+  const setRetention = async (value) => {
+    const answer = await post('/settings', { auditRetentionSegments: value })
+    return answer.body && answer.body.settings ? answer.body.settings.auditRetentionSegments : null
+  }
+  check('retention is saved as a number', (await setRetention(30)) === 30)
+  check('retention survives on disk', JSON.parse(await readFile(join(dir, 'settings.json'), 'utf8')).auditRetentionSegments === 30)
+  check('a fractional retention is refused', (await setRetention(1.5)) === 30)
+  check('a negative retention is refused', (await setRetention(-1)) === 30)
+  check('a retention past two hundred segments is refused', (await setRetention(201)) === 30)
+  await setRetention(0)
+
+  /* Rotation is driven through the Host's own writer, never by writing the file:
+   * the numbering lives inside `appendAudit`, so a test that only writes a large
+   * `audit.jsonl` would keep passing while the code still overwrote segment 1. */
+  const manyLines = (n) => Array.from({ length: n }, (_, i) => JSON.stringify({ at: `2026-09-01T00:${String(i % 60).padStart(2, '0')}:00.000Z`, tool: 'mcp__db__list_tables', ok: true, ms: 1, client: 'panel', sql: 'x'.repeat(400) })).join('\n')
+  await writeFile(join(dir, 'logs', 'audit.1.jsonl'), `${manyLines(1)}\n`, 'utf8')
+  await writeFile(join(dir, 'logs', 'audit.jsonl'), `${manyLines(1400)}\n`, 'utf8')
+  await host.__test.appendAudit({ at: '2026-09-02T00:00:00.000Z', tool: 'mcp__db__list_tables', ok: true, ms: 1, client: 'panel', sql: 'after rotation' })
+  const afterRotate = (await readdir(join(dir, 'logs'))).filter((n) => /^audit(\.\d+)?\.jsonl$/.test(n)).sort()
+  check('a rotation takes the next number instead of overwriting', afterRotate.includes('audit.2.jsonl'), afterRotate.join(','))
+  check('the first segment survives a later rotation', JSON.parse((await readFile(join(dir, 'logs', 'audit.1.jsonl'), 'utf8')).trim()).sql !== 'after rotation')
+
+  // Prune by count: keep the newest N segments, delete from the low-k end.
+  // The rotation above moved the live file to `audit.2`, so put one back or the
+  // "never deleted" check below would have nothing to check.
+  await writeFile(join(dir, 'logs', 'audit.jsonl'), `${manyLines(1)}\n`, 'utf8')
+  for (let k = 1; k <= 5; k += 1) await writeFile(join(dir, 'logs', `audit.${k}.jsonl`), `${manyLines(1)}\n`, 'utf8')
+  const segmentNames = async () => (await readdir(join(dir, 'logs'))).filter((n) => /^audit(\.\d+)?\.jsonl$/.test(n)).sort()
+
+  const pruneNow = await post('/settings', { auditRetentionSegments: 3 })
+  check('saving retention prunes immediately', pruneNow.body?.settings?.auditRetentionSegments === 3)
+  const survivors = await segmentNames()
+  check('the newest segments are the ones kept', survivors.includes('audit.5.jsonl') && survivors.includes('audit.4.jsonl') && survivors.includes('audit.3.jsonl'), survivors.join(','))
+  check('the oldest segments past the count are deleted', !survivors.includes('audit.1.jsonl') && !survivors.includes('audit.2.jsonl'), survivors.join(','))
+  check('the live file is never deleted', survivors.includes('audit.jsonl'), survivors.join(','))
+
+  // A count does not depend on mtimes: a newest segment that looks ancient still survives.
+  const ancient = new Date(Date.now() - 400 * 86400000)
+  await utimes(join(dir, 'logs', 'audit.5.jsonl'), ancient, ancient)
+  await post('/settings', { auditRetentionSegments: 3 })
+  check('retention counts segments, it does not read their age', (await segmentNames()).includes('audit.5.jsonl'), (await segmentNames()).join(','))
+
+  await post('/settings', { auditRetentionSegments: 0 })
+  const allKept = await segmentNames()
+  check('keeping everything deletes nothing', allKept.filter((n) => n !== 'audit.jsonl').length === 3, allKept.join(','))
+
   // A log that cannot be read must still say so, and must not read as "no matches".
   const unreadableDir = await mkdtemp(join(tmpdir(), 'dbmcp-p5-unreadable-'))
   await mkdir(join(unreadableDir, 'logs', 'audit.jsonl'), { recursive: true })
@@ -418,7 +471,7 @@ try {
   const recovered = await post('/settings', { allowWrite: false })
   check('a corrupt settings file is rewritten cleanly', recovered.body?.settings?.allowWrite === false, JSON.stringify(recovered.body))
   const rewritten = JSON.parse(await readFile(join(dir, 'settings.json'), 'utf8'))
-  check('a corrupt file leaves no partial keys behind', Object.keys(rewritten).sort().join(',') === 'allowWrite,auditLog,catalog,cost,disabledTools,httpEnabled,httpPort,limits,statementTimeoutMs,textPolicy,updatedAt', Object.keys(rewritten).join(','))
+  check('a corrupt file leaves no partial keys behind', Object.keys(rewritten).sort().join(',') === 'allowWrite,auditLog,auditRetentionSegments,catalog,cost,disabledTools,httpEnabled,httpPort,limits,statementTimeoutMs,textPolicy,updatedAt', Object.keys(rewritten).join(','))
   check(
     'a corrupt file is not resurrected with a partial section',
     rewritten.limits && rewritten.cost && rewritten.catalog && typeof rewritten.httpPort === 'number',
