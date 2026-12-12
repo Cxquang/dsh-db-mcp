@@ -39,7 +39,7 @@ import {
 } from "node:fs/promises";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, dirname, resolve, sep } from "node:path";
+import { join, dirname, basename, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { connect as netConnect } from "node:net";
 
@@ -74,10 +74,15 @@ const SETTINGS_FILE = "settings.json";
 // means "no limit": every source stays reachable.
 const SCOPES_FILE = "sessions.json";
 const AUDIT_FILE = "logs/audit.jsonl";
-// When the live file reaches AUDIT_LIMIT_BYTES it is renamed to this one and a
-// fresh file starts. The panel reads only the live file, so it needs to know the
-// older one exists instead of quietly looking like the log lost its history.
 const AUDIT_ROTATED_FILE = "logs/audit.1.jsonl";
+/* Rotation numbers its output instead of overwriting one fixed name, so history
+   accumulates. `audit.1.jsonl` is still the first rotation ever, which keeps every
+   older note and test about that name true. */
+const AUDIT_SEGMENT_RE = /^audit\.(\d+)\.jsonl$/;
+/* A read parses the whole retained set, so the set is what bounds it: forty
+   segments is about ninety-seven days at the measured 967 calls a day, 20 MB and
+   154 ms. Past that the answer says so rather than growing without limit. */
+const AUDIT_READ_SEGMENTS_MAX = 40;
 // Named here as well as in `server/store.py`: the host only reads the file, and
 // the name is the one thing both halves have to agree on.
 const CONNECT_HEALTH_FILE = "connect-health.json";
@@ -3423,6 +3428,31 @@ export function createHost(options = {}) {
     }
   }
 
+  /* Every rotation segment this install still has, oldest first, with the live
+     file last. `audit.1.jsonl` is the first rotation ever — rotation writes
+     `max(k) + 1` — so ascending k is oldest-first and a page cut from the tail is
+     a page cut from the newest end. Numbers above the cap are dropped from the
+     read rather than from the answer: a long-lived install says it was cut. */
+  async function auditSegmentFiles() {
+    const names = await readdir(join(dir, "logs")).catch(() => []);
+    const numbered = [];
+    for (const name of names) {
+      const match = AUDIT_SEGMENT_RE.exec(name);
+      if (match) numbered.push({ name, k: Number(match[1]) });
+    }
+    numbered.sort((left, right) => left.k - right.k);
+    const kept = numbered.slice(-AUDIT_READ_SEGMENTS_MAX);
+    return {
+      files: [...kept.map((item) => join(dir, "logs", item.name)), auditFile],
+      truncated: numbered.length > AUDIT_READ_SEGMENTS_MAX,
+      // The newest rotation on disk — the whole numbered set, not just the kept
+      // tail, so a reported `rotated` never lies about what exists.
+      newest: numbered.length
+        ? join(dir, "logs", numbered[numbered.length - 1].name)
+        : null,
+    };
+  }
+
   async function readAudit(options = {}) {
     const raw = options && typeof options === "object" ? options : {};
     const limit = Math.max(1, Math.min(200, Number(raw.limit) || 20));
@@ -3439,38 +3469,54 @@ export function createHost(options = {}) {
       offset,
       limit,
       error: null,
+      segments: [],
+      segmentsTruncated: false,
       rotated: null,
     };
-    // The old file is kept on disk when the live file outgrows its cap. The
-    // panel reads only the live file, so tell it the older one is there rather
-    // than letting a shortened history look like lost records.
-    const rotatedFile = join(dir, AUDIT_ROTATED_FILE);
-    const rotated = await stat(rotatedFile)
-      .then((info) => (info.isFile() ? rotatedFile : null))
-      .catch(() => null);
-    let rawText;
-    try {
-      rawText = await readFile(auditFile, "utf8");
-    } catch (error) {
-      if (error && error.code === "ENOENT") {
-        return { ...empty, rotated };
-      }
-      return {
-        ...empty,
-        rotated,
-        error: String((error && error.message) || error),
-      };
-    }
+    // Every segment is the log, so a read spans the whole retained set instead of
+    // the live file alone; `rotated` is whichever segment was written last.
+    const { files, truncated, newest } = await auditSegmentFiles();
+    const rotated = newest;
     const entries = [];
-    for (const line of rawText.split("\n")) {
-      if (!line.trim()) continue;
+    const segments = [];
+    for (const file of files) {
+      let rawText;
       try {
-        entries.push(JSON.parse(line));
-      } catch {
-        // skip a torn line
+        const info = await stat(file);
+        rawText = await readFile(file, "utf8");
+        let lines = 0;
+        for (const line of rawText.split("\n")) {
+          if (!line.trim()) continue;
+          lines += 1;
+          try {
+            entries.push(JSON.parse(line));
+          } catch {
+            // skip a torn line
+          }
+        }
+        segments.push({
+          file,
+          name: basename(file),
+          lines,
+          bytes: info.size,
+          mtime: new Date(info.mtimeMs).toISOString(),
+        });
+      } catch (error) {
+        // A segment that vanished between the listing and the read is skipped,
+        // exactly like a torn line — unless it is the live file, whose absence
+        // means there is no log to read at all.
+        if (file === auditFile && error && error.code !== "ENOENT") {
+          return {
+            ...empty,
+            rotated,
+            segments: [],
+            segmentsTruncated: truncated,
+            error: String((error && error.message) || error),
+          };
+        }
       }
     }
-    // The page source is the newest end of the whole file: the text and outcome
+    // The page source is the newest end of the whole set: the text and outcome
     // filters narrow it, the caller filter is applied on top, and the offset is
     // counted from that filtered newest end. `total` stays the raw line count so
     // the panel can say "12 of 430".
@@ -3506,6 +3552,8 @@ export function createHost(options = {}) {
       offset,
       limit,
       error: null,
+      segments,
+      segmentsTruncated: truncated,
       rotated,
     };
   }

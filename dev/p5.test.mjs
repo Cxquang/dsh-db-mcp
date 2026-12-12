@@ -3,7 +3,7 @@
  * real HTTP handler with a throwaway runtime directory.
  */
 import { createServer } from 'node:http'
-import { mkdtemp, rm, readFile, writeFile, mkdir, readdir } from 'node:fs/promises'
+import { mkdtemp, rm, readFile, writeFile, mkdir, readdir, unlink, utimes } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 
@@ -125,10 +125,14 @@ try {
   check('audit file path reported', empty.body.file === join(dir, 'logs', 'audit.jsonl'))
   check('no rotated file is reported on a fresh log', empty.body.rotated === null)
 
+  // The rotated file is exercised by its own block below; remove it here so the
+  // paging assertions that follow keep counting one file.
   const rotatedPath = join(dir, 'logs', 'audit.1.jsonl')
   await writeFile(rotatedPath, JSON.stringify({ at: '2026-11-07T13:00:00.000Z', tool: 'mcp__db__list_tables', ok: true }), 'utf8')
   const withRotated = await get('/audit?limit=5')
   check('a rotated audit file is reported to the panel', withRotated.body.rotated === rotatedPath)
+  check('a rotated audit file is searched, not merely reported', withRotated.body.total === 1)
+  await unlink(rotatedPath)
 
   await writeFile(
     join(dir, 'logs', 'audit.jsonl'),
@@ -235,6 +239,60 @@ try {
   }
   const noMatch = await get('/audit?query=nothing-matches-this')
   check('no matches is an empty page with matched 0', noMatch.body.matched === 0 && noMatch.body.entries.length === 0 && noMatch.body.total === 3)
+
+  // --- several segments are one log ---------------------------------------
+  // `audit.1` is the first rotation ever, so it holds the OLDEST history and
+  // `audit.2` is the newer one: ascending k is oldest-first.
+  const auditAt = (at, over) => JSON.stringify({ at, tool: 'mcp__db__list_tables', ok: true, ms: 5, client: 'panel', ...over })
+  await writeFile(join(dir, 'logs', 'audit.1.jsonl'), [auditAt('2026-11-01T10:00:00.000Z', { sql: 'oldest one' }), auditAt('2026-11-01T10:01:00.000Z', { sql: 'oldest two' }), ''].join('\n'), 'utf8')
+  await writeFile(join(dir, 'logs', 'audit.2.jsonl'), [auditAt('2026-11-02T10:00:00.000Z', { sql: 'middle one' }), auditAt('2026-11-02T10:01:00.000Z', { sql: 'middle two' }), ''].join('\n'), 'utf8')
+  await writeFile(
+    join(dir, 'logs', 'audit.jsonl'),
+    [auditAt('2026-11-03T10:00:00.000Z', { sql: 'live one' }), auditAt('2026-11-03T10:01:00.000Z', { sql: 'live two' }), auditAt('2026-11-03T10:02:00.000Z', { sql: 'live three' }), ''].join('\n'),
+    'utf8',
+  )
+
+  const whole = await get('/audit?limit=4')
+  check('total counts every segment, not just the live file', whole.body.total === 7, String(whole.body.total))
+  check('a page is cut from the newest end across segments', whole.body.entries.length === 4 && whole.body.entries[0].sql === 'live three')
+  check('segments are reported oldest first', Array.isArray(whole.body.segments) && whole.body.segments.map((s) => s.name).join(',') === 'audit.1.jsonl,audit.2.jsonl,audit.jsonl', JSON.stringify(whole.body.segments))
+  check('a segment reports its own line count', whole.body.segments && whole.body.segments[0].lines === 2, JSON.stringify(whole.body.segments))
+  check('the newest rotated segment is the rotated hint', whole.body.rotated === join(dir, 'logs', 'audit.2.jsonl'))
+
+  // offset counts from the newest end of the matched set, so offset=3 on seven
+  // entries starts the page at the fourth line back — the last line of `audit.2`.
+  const crossed = await get('/audit?limit=4&offset=3')
+  check('paging crosses the segment boundary oldest-last', crossed.body.entries.map((e) => e.sql).join(',') === 'middle two,middle one,oldest two,oldest one', crossed.body.entries.map((e) => e.sql).join(','))
+  check('matched follows the segment set', crossed.body.matched === 7)
+
+  const acrossSearch = await get('/audit?query=oldest')
+  check('a search reaches into the oldest segment', acrossSearch.body.matched === 2, String(acrossSearch.body.matched))
+
+  // A segment that disappears between the listing and the read is skipped, not fatal.
+  const vanishing = join(dir, 'logs', 'audit.3.jsonl')
+  await writeFile(vanishing, `${auditAt('2026-10-31T10:00:00.000Z', { sql: 'vanishing' })}\n`, 'utf8')
+  const beforeVanish = await get('/audit?limit=200')
+  await unlink(vanishing)
+  const afterVanish = await get('/audit?limit=200')
+  check('a vanished segment is skipped instead of failing the read', afterVanish.body.ok === true && afterVanish.body.error === null, JSON.stringify(afterVanish.body.error))
+  check('a vanished segment leaves a smaller but honest total', beforeVanish.body.total === 8 && afterVanish.body.total === 7, `${beforeVanish.body.total} -> ${afterVanish.body.total}`)
+
+  // The read cap bounds a long-lived install and says so.
+  for (let k = 3; k <= 45; k += 1) {
+    await writeFile(join(dir, 'logs', `audit.${k}.jsonl`), `${auditAt('2026-10-01T10:00:00.000Z', { sql: `deep ${k}` })}\n`, 'utf8')
+  }
+  const capped = await get('/audit?limit=5')
+  check('the read stops at the segment cap', capped.body.segments.length === 41, String(capped.body.segments.length))
+  check('a cut read says it was cut', capped.body.segmentsTruncated === true)
+  check('an uncut read says it was not cut', whole.body.segmentsTruncated === false)
+  for (let k = 3; k <= 45; k += 1) await unlink(join(dir, 'logs', `audit.${k}.jsonl`))
+
+  // Leave the directory as this block found it: Task 2's rotation and retention
+  // checks create their own segments and would otherwise inherit these.
+  for (const name of ['audit.1.jsonl', 'audit.2.jsonl']) {
+    await unlink(join(dir, 'logs', name)).catch(() => {})
+  }
+  await writeFile(join(dir, 'logs', 'audit.jsonl'), '', 'utf8')
 
   // A log that cannot be read must still say so, and must not read as "no matches".
   const unreadableDir = await mkdtemp(join(tmpdir(), 'dbmcp-p5-unreadable-'))
