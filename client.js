@@ -404,7 +404,8 @@ window.__ModuleLoader__.load({
         'audit.pageSize': 'Rows per page',
         'audit.jumpTo': 'Go to page',
         'audit.paging': 'Audit log pages',
-        'audit.gapHint': 'Jump five pages',
+        'audit.gapHint': 'Jump five pages forward',
+        'audit.gapHintBack': 'Jump five pages back',
         'audit.tz': 'Times follow your computer clock ({zone}); the log file keeps UTC.',
         'audit.filter.all': 'All',
         'audit.filter.failed': 'Failed only',
@@ -1292,7 +1293,8 @@ window.__ModuleLoader__.load({
         'audit.pageSize': '每页条数',
         'audit.jumpTo': '跳至页',
         'audit.paging': '审计日志分页',
-        'audit.gapHint': '跳转五页',
+        'audit.gapHint': '向后跳五页',
+        'audit.gapHintBack': '向前跳五页',
         'audit.tz': '时间按本机时区显示（{zone}），日志文件里存的是 UTC。',
         'audit.filter.all': '全部',
         'audit.filter.failed': '只看失败',
@@ -2530,7 +2532,10 @@ window.__ModuleLoader__.load({
         flex: 1 1 auto;
         min-width: 0;
       }
-      .dbmcp-audit-pagesize-label {
+      /* Both rows are a label and its control side by side, so they share one
+         rule: the text never wraps away from the box it names. */
+      .dbmcp-audit-pagesize-label,
+      .dbmcp-audit-jump-label {
         display: flex;
         align-items: center;
         gap: 6px;
@@ -9769,7 +9774,9 @@ function groupTables(tables) {
             segments: payload.segments || [],
             segmentsTruncated: payload.segmentsTruncated === true,
             offset: payload.offset === undefined ? 0 : Math.max(0, Math.floor(Number(payload.offset) || 0)),
-            limit: Math.max(1, Math.floor(Number(payload.limit) || AUDIT_PAGE_DEFAULT)),
+            /* Clamped the same way the request clamps it, so the pager's maths
+               can never run on a size the Host would refuse to serve. */
+            limit: Math.max(1, Math.min(200, Math.floor(Number(payload.limit) || AUDIT_PAGE_DEFAULT))),
           }
         })
         setAuditLoaded(true)
@@ -9837,6 +9844,14 @@ function groupTables(tables) {
         const next = { ...auditQueryRef.current, ...patch }
         const offset = typeof next.offset === 'number' ? Math.max(0, Math.floor(next.offset)) : 0
         const limit = Math.max(1, Math.min(200, Math.floor(Number(next.limit) || AUDIT_PAGE_DEFAULT)))
+        /* The size is remembered before the request leaves, not after its
+           answer: a second request issued while this one is out has to carry
+           the size the reader just chose, not the one whose answer is still in
+           flight — otherwise picking 50 and then clicking a filter silently
+           reverts to 12. The filters themselves keep their answered values,
+           because each of their call sites is already optimistic on its own. */
+        auditQueryRef.current = { ...auditQueryRef.current, limit }
+        setAuditQuery((current) => (current.limit === limit ? current : { ...current, limit }))
         const ticket = auditSeq.current + 1
         auditSeq.current = ticket
         setAuditBusy(true)
@@ -17084,8 +17099,10 @@ function groupTables(tables) {
                                     type: 'button',
                                     className: 'dbmcp-audit-page-btn is-gap',
                                     disabled: auditBusy,
-                                    title: t('audit.gapHint'),
-                                    'aria-label': t('audit.gapHint'),
+                                    /* The two ellipses do opposite things, so
+                                       they cannot share one spoken label. */
+                                    title: item.direction < 0 ? t('audit.gapHintBack') : t('audit.gapHint'),
+                                    'aria-label': item.direction < 0 ? t('audit.gapHintBack') : t('audit.gapHint'),
                                     key: `gap-${index}`,
                                     onClick: () => auditJumpGap(item.direction),
                                   },
@@ -17136,24 +17153,34 @@ function groupTables(tables) {
                         'select',
                         {
                           className: 'dbmcp-select dbmcp-audit-pagesize',
-                          value: String(auditPerPage),
+                          /* The reader's pick, not the answered size: the
+                             pager maths stays on the answered one (a new size
+                             with an old row count would number the pages
+                             wrongly), but the box must not snap back to the
+                             old value while the new page is still loading. */
+                          value: String(auditQuery.limit),
                           'aria-label': t('audit.pageSize'),
                           onChange: (event) => { void loadAudit({ limit: Number(event.target.value), offset: 0 }) },
                         },
                         AUDIT_PAGE_SIZES.map((size) => h('option', { key: size, value: String(size) }, String(size))),
                       ),
                     ),
-                    h('input', {
-                      className: 'dbmcp-input dbmcp-audit-jump',
-                      type: 'text',
-                      inputMode: 'numeric',
-                      value: auditJump,
-                      placeholder: t('audit.jumpTo'),
-                      'aria-label': t('audit.jumpTo'),
-                      onChange: (event) => setAuditJump(event.target.value),
-                      onBlur: commitAuditJump,
-                      onKeyDown: (event) => { if (event.key === 'Enter') { event.preventDefault(); commitAuditJump() } },
-                    }),
+                    h(
+                      'label',
+                      { className: 'dbmcp-hint dbmcp-audit-jump-label' },
+                      t('audit.jumpTo'),
+                      h('input', {
+                        className: 'dbmcp-input dbmcp-audit-jump',
+                        type: 'text',
+                        inputMode: 'numeric',
+                        value: auditJump,
+                        placeholder: t('audit.jumpTo'),
+                        'aria-label': t('audit.jumpTo'),
+                        onChange: (event) => setAuditJump(event.target.value),
+                        onBlur: commitAuditJump,
+                        onKeyDown: (event) => { if (event.key === 'Enter') { event.preventDefault(); commitAuditJump() } },
+                      }),
+                    ),
                   ),
                   h('p', { className: 'dbmcp-hint' }, t('audit.hint')),
                   h('p', { className: 'dbmcp-hint' }, t('audit.tz').replace('{zone}', zoneLabel())),

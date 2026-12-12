@@ -1309,6 +1309,16 @@ check('audit pager: an empty log draws no pager', /audit\.matched > 0\s*\n\s*\? 
 check('audit pager: the size selector sends the first page', /onChange: \(event\) => \{ void loadAudit\(\{ limit: Number\(event\.target\.value\), offset: 0 \}\) \}/.test(source))
 check('audit pager: the jump box clamps and ignores an empty one', /const commitAuditJump = /.test(source) && /if \(!raw\) return/.test(source) && /auditGo\(target\)/.test(source))
 
+// A chosen page size has to outlive the request that is still in flight. The
+// size was once recorded only when its answer came back, so picking 50 and then
+// clicking a filter in that window re-sent 12 and silently reverted the choice.
+// The ref write therefore has to come before the ticket, i.e. before the fetch.
+check('audit pager: the page size is remembered before the request leaves', /auditQueryRef\.current = \{ \.\.\.auditQueryRef\.current, limit \}[\s\S]{0,600}?const ticket = auditSeq\.current \+ 1/.test(source))
+check('audit pager: the answered size is clamped like the requested one', /limit: Math\.max\(1, Math\.min\(200, Math\.floor\(Number\(payload\.limit\)/.test(source))
+// The select shows what the reader picked, not the size whose answer is still
+// out: bound to the answered value it would visibly snap back mid-load.
+check('audit pager: the size selector shows the chosen size while loading', /value: String\(auditQuery\.limit\)/.test(source))
+
 // A read failure used to look exactly like an empty log; the rotated file used
 // to make older calls vanish with no trace. Both now have their own line in the
 // card, and the audit file is read only when its tab is opened.

@@ -653,7 +653,10 @@
         flex: 1 1 auto;
         min-width: 0;
       }
-      .dbmcp-audit-pagesize-label {
+      /* Both rows are a label and its control side by side, so they share one
+         rule: the text never wraps away from the box it names. */
+      .dbmcp-audit-pagesize-label,
+      .dbmcp-audit-jump-label {
         display: flex;
         align-items: center;
         gap: 6px;
