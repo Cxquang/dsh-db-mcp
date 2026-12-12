@@ -863,6 +863,28 @@ class MiningTheAuditLog(unittest.TestCase):
         self.assertEqual(payload["mined"], 0)
         self.assertEqual(payload["edges"], [])
 
+    def test_evidence_in_an_older_segment_is_still_mined(self):
+        # `_write_log` only writes the live file, so the older segment is written
+        # directly here: the point of the test is that the read reaches it.
+        import json
+
+        older = self.log.parent / "audit.2.jsonl"
+        older.write_text(
+            json.dumps(
+                {
+                    "tool": "mcp__db__execute_sql",
+                    "datasource": "shop",
+                    "sql": "select * from t_trans t join t_order o on o.id = t.order_id",
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        payload = main.mine_relations()
+        self.assertTrue(payload["ok"], payload)
+        self.assertEqual(payload["imported"], 1, payload)
+        self.assertEqual(payload["edges"][0]["from"], {"table": "t_trans", "column": "order_id"})
+
     def test_a_pair_with_no_unique_side_is_reported_not_imported(self):
         # Neither `t_trans.order_id` nor `t_note.trans_id` is unique, so nothing
         # says which one owns the other.
