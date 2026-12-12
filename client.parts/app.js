@@ -3999,6 +3999,10 @@ function groupTables(tables) {
       // the two differ for the length of one debounce, and that difference is
       // what keeps a request per keystroke from ever happening.
       const [auditSearch, setAuditSearch] = React.useState('')
+      /* What is typed in the go-to-page box. It is a draft, not the page: the
+         box is committed on Enter or on blur, so a half-typed "1" of "12" never
+         asks for page one. */
+      const [auditJump, setAuditJump] = React.useState('')
       const [env, setEnv] = React.useState(null)
       const [installing, setInstalling] = React.useState(false)
       /* The lines `setup` has printed so far. Kept in state rather than in a
@@ -4420,6 +4424,17 @@ function groupTables(tables) {
       const auditJumpGap = React.useCallback((direction) => {
         auditGo(auditPage + (Number(direction) || 1) * 5)
       }, [auditGo, auditPage])
+
+      /* The go-to-page box is a draft: it is committed on Enter or on blur, so
+         a typed "1" on the way to "12" never asks for page one. An empty box
+         and the page already on screen both leave the log where it is. */
+      const commitAuditJump = React.useCallback(() => {
+        const raw = auditJump.trim()
+        if (!raw) return
+        const target = Math.max(1, Math.min(auditPages, Math.floor(Number(raw) || 1)))
+        setAuditJump('')
+        if (target !== auditPage) auditGo(target)
+      }, [auditJump, auditPages, auditPage, auditGo])
 
       /* Re-read the page on screen. Rotated segments are deleted by the retention
          setting between two reads, which shortens the log: snapping to the last
@@ -11566,7 +11581,7 @@ function groupTables(tables) {
                   audit.matched > 0
                     ? h(
                         'div',
-                        { className: 'dbmcp-audit-pager' },
+                        { className: 'dbmcp-audit-pager', role: 'navigation', 'aria-label': t('audit.paging') },
                         h(
                           'button',
                           {
@@ -11575,9 +11590,47 @@ function groupTables(tables) {
                             disabled: auditBusy || !auditHasPrev,
                             onClick: auditPrev,
                           },
+                          h('span', { className: 'dbmcp-audit-caret', 'aria-hidden': 'true' }, '‹'),
                           t('audit.prevPage'),
                         ),
-                        h('span', { className: 'dbmcp-hint dbmcp-audit-page' }, fmt(t('audit.page'), { page: auditPage, pages: auditPages })),
+                        h(
+                          'div',
+                          { className: 'dbmcp-audit-pages' },
+                          auditPageItems(auditPage, auditPages).map((item, index) =>
+                            item.kind === 'gap'
+                              ? h(
+                                  'button',
+                                  {
+                                    type: 'button',
+                                    className: 'dbmcp-audit-page-btn is-gap',
+                                    disabled: auditBusy,
+                                    title: t('audit.gapHint'),
+                                    'aria-label': t('audit.gapHint'),
+                                    key: `gap-${index}`,
+                                    onClick: () => auditJumpGap(item.direction),
+                                  },
+                                  '…',
+                                )
+                              : item.page === auditPage
+                                ? h(
+                                    'span',
+                                    { className: 'dbmcp-audit-page-btn is-current', 'aria-current': 'page', key: `page-${item.page}` },
+                                    String(item.page),
+                                  )
+                                : h(
+                                    'button',
+                                    {
+                                      type: 'button',
+                                      className: 'dbmcp-audit-page-btn',
+                                      disabled: auditBusy,
+                                      key: `page-${item.page}`,
+                                      'aria-label': `${t('audit.jumpTo')} ${item.page}`,
+                                      onClick: () => auditGo(item.page),
+                                    },
+                                    String(item.page),
+                                  ),
+                          ),
+                        ),
                         h(
                           'button',
                           {
@@ -11587,10 +11640,41 @@ function groupTables(tables) {
                             onClick: auditNext,
                           },
                           t('audit.nextPage'),
+                          h('span', { className: 'dbmcp-audit-caret', 'aria-hidden': 'true' }, '›'),
                         ),
                       )
                     : null,
-                  h('p', { className: 'dbmcp-hint' }, fmt(t('audit.pageHint'), { matched: audit.matched, per: auditPerPage })),
+                  h(
+                    'div',
+                    { className: 'dbmcp-audit-page-controls' },
+                    h('span', { className: 'dbmcp-hint dbmcp-audit-summary' }, fmt(t('audit.pageTotal'), { matched: audit.matched, total: audit.total, page: auditPage, pages: auditPages })),
+                    h(
+                      'label',
+                      { className: 'dbmcp-hint dbmcp-audit-pagesize-label' },
+                      t('audit.pageSize'),
+                      h(
+                        'select',
+                        {
+                          className: 'dbmcp-select dbmcp-audit-pagesize',
+                          value: String(auditPerPage),
+                          'aria-label': t('audit.pageSize'),
+                          onChange: (event) => { void loadAudit({ limit: Number(event.target.value), offset: 0 }) },
+                        },
+                        AUDIT_PAGE_SIZES.map((size) => h('option', { key: size, value: String(size) }, String(size))),
+                      ),
+                    ),
+                    h('input', {
+                      className: 'dbmcp-input dbmcp-audit-jump',
+                      type: 'text',
+                      inputMode: 'numeric',
+                      value: auditJump,
+                      placeholder: t('audit.jumpTo'),
+                      'aria-label': t('audit.jumpTo'),
+                      onChange: (event) => setAuditJump(event.target.value),
+                      onBlur: commitAuditJump,
+                      onKeyDown: (event) => { if (event.key === 'Enter') { event.preventDefault(); commitAuditJump() } },
+                    }),
+                  ),
                   h('p', { className: 'dbmcp-hint' }, t('audit.hint')),
                   h('p', { className: 'dbmcp-hint' }, t('audit.tz').replace('{zone}', zoneLabel())),
                   audit.file ? h('p', { className: 'dbmcp-hint' }, `${t('audit.file')}: ${audit.file}`) : null,

@@ -596,6 +596,75 @@
         gap: 6px 8px;
         margin: 2px 0 4px;
       }
+      .dbmcp-audit-caret {
+        font-size: 15px;
+        line-height: 1;
+      }
+      .dbmcp-audit-pages {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px;
+      }
+      /* A fixed box per number, so the row does not shuffle sideways as the
+         reader walks from page 9 to page 10. */
+      .dbmcp-audit-page-btn {
+        box-sizing: border-box;
+        min-width: 30px;
+        height: 28px;
+        padding: 0 7px;
+        border: 1px solid var(--dsw-alias-border-l1);
+        border-radius: 6px;
+        background: transparent;
+        color: var(--dsw-alias-label-primary);
+        font: inherit;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        cursor: pointer;
+        transition: border-color 120ms ease, background 120ms ease;
+      }
+      .dbmcp-audit-page-btn:hover:not(:disabled) {
+        border-color: var(--dsw-alias-border-l2);
+      }
+      .dbmcp-audit-page-btn:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      .dbmcp-audit-page-btn.is-current {
+        border-color: var(--dsw-alias-brand-primary);
+        background: var(--dsw-alias-brand-primary);
+        color: var(--dsw-alias-bg-base);
+        cursor: default;
+      }
+      .dbmcp-audit-page-btn.is-gap {
+        border-color: transparent;
+        color: var(--dsw-alias-label-secondary);
+      }
+      .dbmcp-audit-page-controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 12px;
+        margin: 4px 0 6px;
+      }
+      .dbmcp-audit-pagesize-label {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      /* The panel's select is full width by default; here it sits in a row. */
+      .dbmcp-audit-pagesize {
+        width: auto;
+        min-width: 76px;
+        padding: 4px 6px;
+        font-size: 12px;
+      }
+      .dbmcp-audit-jump {
+        width: 72px;
+        padding: 4px 6px;
+        font-size: 12px;
+        text-align: center;
+      }
       .dbmcp-schema-wrap {
         display: flex;
         flex-direction: column;

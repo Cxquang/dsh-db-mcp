@@ -1287,7 +1287,7 @@ check('audit search: the card carries a search box', /className: 'dbmcp-input db
 check('audit search: typing settles before it asks', /const AUDIT_SEARCH_DEBOUNCE = 250/.test(source) && /const handle = setTimeout\(/.test(source) && /clearTimeout\(handle\)/.test(source) && source.slice(source.indexOf('const handle = setTimeout('), source.indexOf('}, AUDIT_SEARCH_DEBOUNCE)')).includes('auditSearch'))
 check('audit search: a settled term goes to the first page', /const settled = auditSearch\.trim\(\)/.test(source) && /settled === auditQuery\.query/.test(source) && /loadAudit\(\{ query: settled, offset: 0 \}\)/.test(source))
 check('audit search: the meaning is on hover', /audit\.searchHint/.test(source))
-check('audit search: it reports how much of the log matched', /audit\.matched/.test(source) && /audit\.pageHint/.test(source))
+check('audit search: it reports how much of the log matched', /audit\.matched/.test(source) && /audit\.pageTotal/.test(source))
 check('audit search: an empty box sends no query', /if \(state\.query\) params\.set\('query', state\.query\)/.test(source))
 check('audit search: the term is cleared through the same builder', /setAuditSearch\(''\)[\s\S]{0,120}loadAudit\(\{ query: ''/.test(source))
 
@@ -1297,6 +1297,17 @@ check('audit search: the term is cleared through the same builder', /setAuditSea
 check('audit refresh: the card has a refresh action wired to a handler', /title: t\('audit\.title'\)/.test(source) && /onClick: refreshAudit/.test(source))
 check('audit refresh: it re-reads the page on screen, snapping to the last one that exists', /const refreshAudit = React\.useCallback/.test(source) && /const lastStart = Math\.max\(0, \(auditPages - 1\) \* auditPerPage\)/.test(source) && /void loadAudit\(\{ offset: Math\.min\(audit\.offset, lastStart\) \}\)/.test(source))
 check('audit refresh: the button reports the busy state', /disabled: auditBusy,\s*onClick: refreshAudit/.test(source))
+
+// The strip is the numbered one a reader already knows: a page number is a
+// button, the page on screen is a filled label that cannot be clicked, an
+// ellipsis jumps five pages, and the two ends stop rather than wrap.
+check('audit pager: every page number is a button, the current one is not', /className: 'dbmcp-audit-page-btn'/.test(source) && /'aria-current': 'page'/.test(source) && /className: 'dbmcp-audit-page-btn is-current'/.test(source) && /onClick: \(\) => auditGo\(item\.page\)/.test(source))
+check('audit pager: an ellipsis jumps five pages, both ways', /const auditJumpGap = React\.useCallback/.test(source) && /auditGo\(auditPage \+ \(Number\(direction\) \|\| 1\) \* 5\)/.test(source) && /onClick: \(\) => auditJumpGap\(item\.direction\)/.test(source))
+check('audit pager: the strip is drawn from the page list', /auditPageItems\(auditPage, auditPages\)\.map\(/.test(source))
+check('audit pager: the buttons report the busy state', /disabled: auditBusy \|\| !auditHasPrev/.test(source) && /disabled: auditBusy \|\| !auditHasNext/.test(source))
+check('audit pager: an empty log draws no pager', /audit\.matched > 0\s*\n\s*\? h\(\s*\n\s*'div',\s*\n\s*\{ className: 'dbmcp-audit-pager'/.test(source))
+check('audit pager: the size selector sends the first page', /onChange: \(event\) => \{ void loadAudit\(\{ limit: Number\(event\.target\.value\), offset: 0 \}\) \}/.test(source))
+check('audit pager: the jump box clamps and ignores an empty one', /const commitAuditJump = /.test(source) && /if \(!raw\) return/.test(source) && /auditGo\(target\)/.test(source))
 
 // A read failure used to look exactly like an empty log; the rotated file used
 // to make older calls vanish with no trace. Both now have their own line in the
