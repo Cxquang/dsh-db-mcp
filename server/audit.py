@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import time
 from datetime import datetime, timezone
@@ -39,6 +40,13 @@ import store
 
 AUDIT_FILE = Path("logs") / "audit.jsonl"
 AUDIT_LIMIT_BYTES = 512 * 1024
+# Rotation numbers its output instead of overwriting one fixed name, so history
+# accumulates. `audit.1.jsonl` is still the first rotation ever, which keeps every
+# older note and test about that name true.
+AUDIT_SEGMENT_RE = re.compile(r"^audit\.(\d+)\.jsonl$")
+# What the settings field may hold. Zero keeps everything forever, which is the
+# default; the Host clamps the same range (`AUDIT_SEGMENT_RETENTION_MAX`).
+AUDIT_SEGMENT_RETENTION_MAX = 200
 # A statement is the useful part of a line; the tail of a huge one is not.
 MAX_SQL = 2000
 # An approved scan is worth recording, but a line should stay a line.
@@ -74,19 +82,40 @@ def path() -> Path:
     return store.runtime_dir() / AUDIT_FILE
 
 
+def segment_files() -> list[Path]:
+    """Every segment on disk, oldest first, the live file last.
+
+    Rotation writes `max(k) + 1`, so the LOWEST suffix is the oldest history and
+    `audit.jsonl` is the newest end. A directory that cannot be listed still
+    yields the live path: a read must not fail because the logs are gone.
+    """
+    base = path()
+    try:
+        names = [item.name for item in base.parent.iterdir()]
+    except OSError:
+        return [base]
+    numbered = []
+    for name in names:
+        match = AUDIT_SEGMENT_RE.match(name)
+        if match:
+            numbered.append((int(match.group(1)), base.parent / name))
+    numbered.sort(key=lambda pair: pair[0])
+    return [target for _k, target in numbered] + [base]
+
+
 def lines() -> list[dict]:
     """Every parsable line in the log, oldest rotation first.
 
     Reading is not gated by `enabled()`: that switch decides who *writes*, and a
     process that does not write can still want to read what another one wrote —
-    mining joins out of past statements is exactly that case. A rotated file is
-    included so a long-running install does not forget last week's joins, and a
-    line that does not parse is skipped rather than failing the whole read: one
-    truncated line from a killed process must not make the history unreadable.
+    mining joins out of past statements is exactly that case. Every retained
+    segment is included, so a long-running install does not forget last week's
+    joins, and a line that does not parse is skipped rather than failing the whole
+    read: one truncated line from a killed process must not make the history
+    unreadable.
     """
-    base = path()
     found: list[dict] = []
-    for target in (base.parent / "audit.1.jsonl", base):
+    for target in segment_files():
         try:
             with target.open("r", encoding="utf-8") as handle:
                 for raw in handle:
@@ -102,6 +131,51 @@ def lines() -> list[dict]:
         except OSError:
             continue
     return found
+
+
+def _next_segment_name(directory: Path) -> str:
+    """One number above the highest on disk, so nothing is ever overwritten."""
+    highest = 0
+    try:
+        for item in directory.iterdir():
+            match = AUDIT_SEGMENT_RE.match(item.name)
+            if match:
+                highest = max(highest, int(match.group(1)))
+    except OSError:
+        pass
+    return f"audit.{highest + 1}.jsonl"
+
+
+def retention_segments() -> int:
+    """How many segments to keep; `0` — the default — means keep them all."""
+    value = _settings().get("auditRetentionSegments")
+    try:
+        count = int(value)
+    except (TypeError, ValueError):
+        return 0
+    return 0 if count < 0 else min(count, AUDIT_SEGMENT_RETENTION_MAX)
+
+
+def prune() -> list[str]:
+    """Delete the oldest numbered segments past the count; never the live file.
+
+    Zero — the default — means keep everything, so the documented default costs
+    nothing and no read of the directory happens. A count is honoured literally:
+    the newest `count` segments survive whatever their mtimes say.
+    """
+    limit = retention_segments()
+    if limit <= 0:
+        return []
+    removed: list[str] = []
+    targets = segment_files()[:-1]
+    # `segment_files()` is oldest first, so the head is what a count expires.
+    for target in targets[: max(0, len(targets) - limit)]:
+        try:
+            target.unlink()
+            removed.append(target.name)
+        except OSError:
+            continue
+    return removed
 
 
 def _settings() -> dict:
@@ -398,10 +472,12 @@ def record(name: str, args, started: float, outcome, error, client: str | None =
                 oversized = False
             if oversized:
                 try:
-                    target.replace(target.parent / "audit.1.jsonl")
+                    target.replace(target.parent / _next_segment_name(target.parent))
                 except OSError:
-                    # Another thread rotated first: the lines are in the older
-                    # file, and the next append creates a fresh one.
+                    # Another thread rotated first: the lines are in an older file,
+                    # and the next append creates a fresh one.
                     pass
+                else:
+                    prune()
     except Exception:  # noqa: BLE001 - auditing must never break a tool call
         return

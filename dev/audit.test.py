@@ -17,6 +17,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -425,6 +426,57 @@ class AuditTest(unittest.TestCase):
         # A file where the directory should be: mkdir fails, and record swallows it.
         (self.dir / "logs").write_text("not a directory", encoding="utf-8")
         audit.record("list_tables", {}, 0.0, {"ok": True}, None)  # must not raise
+
+    # -- segments and retention ---------------------------------------------
+
+    def test_a_second_rotation_takes_the_next_number(self):
+        # Numbering, not overwriting: the point of the change is that history
+        # accumulates, and a fixed name would silently replace it.
+        logs = self.dir / "logs"
+        logs.mkdir(parents=True, exist_ok=True)
+        (logs / "audit.1.jsonl").write_text("{}\n", encoding="utf-8")
+        (logs / "audit.jsonl").write_text("x" * (audit.AUDIT_LIMIT_BYTES + 10), encoding="utf-8")
+        audit.record("list_tables", {}, 0.0, {"ok": True}, None)
+        self.assertTrue((logs / "audit.2.jsonl").exists())
+        self.assertEqual((logs / "audit.1.jsonl").read_text(encoding="utf-8"), "{}\n")
+
+    def test_lines_reads_every_segment_oldest_first(self):
+        logs = self.dir / "logs"
+        logs.mkdir(parents=True, exist_ok=True)
+        line = '{{"tool":"list_tables","ms":{}}}\n'
+        (logs / "audit.1.jsonl").write_text(line.format(1), encoding="utf-8")
+        (logs / "audit.3.jsonl").write_text(line.format(3), encoding="utf-8")
+        (logs / "audit.jsonl").write_text(line.format(0), encoding="utf-8")
+        self.assertEqual([row["ms"] for row in audit.lines()], [1, 3, 0])
+
+    def test_retention_of_zero_deletes_nothing(self):
+        logs = self.dir / "logs"
+        logs.mkdir(parents=True, exist_ok=True)
+        (logs / "audit.1.jsonl").write_text("{}\n", encoding="utf-8")
+        self.assertEqual(audit.prune(), [])
+        self.assertTrue((logs / "audit.1.jsonl").exists())
+
+    def test_retention_keeps_the_newest_segments_and_deletes_the_rest(self):
+        logs = self.dir / "logs"
+        logs.mkdir(parents=True, exist_ok=True)
+        for k in (1, 2, 3, 4, 5):
+            (logs / f"audit.{k}.jsonl").write_text("{}\n", encoding="utf-8")
+        live = logs / "audit.jsonl"
+        live.write_text("{}\n", encoding="utf-8")
+        # Age must not matter: an old mtime on the newest segment changes nothing,
+        # because retention counts segments rather than reading their clocks.
+        ancient = time.time() - 400 * 86400
+        os.utime(logs / "audit.5.jsonl", (ancient, ancient))
+        os.utime(live, (ancient, ancient))
+        with unittest.mock.patch.object(audit, "retention_segments", return_value=3):
+            removed = audit.prune()
+        self.assertEqual(removed, ["audit.1.jsonl", "audit.2.jsonl"])
+        self.assertEqual(
+            sorted(p.name for p in logs.iterdir()),
+            ["audit.3.jsonl", "audit.4.jsonl", "audit.5.jsonl", "audit.jsonl"],
+        )
+        # The live file is the current record: no count ever deletes it.
+        self.assertTrue(live.exists())
 
 
 class ConcurrentAppends(unittest.TestCase):
