@@ -1273,17 +1273,21 @@ file on every call, so no restart is needed.
 `ok` is `false` when the call raised *and* when it returned `{"ok": false, "error": {...}}`
 as data — a refused write comes back the second way, with the MCP envelope's own `isError`
 still `false`, so a reader that only looked at the envelope would file a refusal as a
-success. Both writers lift `code` and `error` out of that payload, and from a raised error
-too when it carries a `code` (`not_running`, `timeout`, `mcp_error`), so a line says why a
-call did not run and not merely that it did. A call refused by a conversation limit is
-recorded the same way: `code` is `user_error` and `error` is the sentence the model read,
-which is the only trace that the refusal happened at all.
+success. Both writers lift `code` and `error` out of that payload, and out of a raised
+error too when it carries a `code`, so a line says why a call did not run and not merely
+that it did. The value is whatever the failure named: for example `not_running`,
+`timeout` and `mcp_error` when the MCP server itself could not answer, `db_error` and
+`needs_schema` from the server, and `user_error` for a call a conversation limit refused
+(below). It is not a closed set — a line carries the code it was given, and anything that
+is not a non-blank string is dropped rather than written. A call refused by a conversation
+limit is recorded the same way: `code` is `user_error` and `error` is the sentence the
+model read, which is the only trace that the refusal happened at all.
 
-Only the shape of a statement is logged: string literals inside it are replaced by
-`?` before the line is written, but the code does not parse SQL — an unusual
-literal spelling may still appear. **Treat the audit file as a sensitive file:**
-literals from a statement may end up in it. Result rows, bound values and passwords
-are never written.
+The statement is recorded as it was written, literals included, cut to 2000 characters.
+That is deliberate: a line has to be enough to reconstruct the call, and the values in a
+predicate are often the part someone goes looking for afterwards. **Treat the audit file
+as a sensitive file:** whatever a caller typed reaches it. Result rows, bound values and
+passwords are never written.
 
 `client` says who made the call. The Host stamps `dsh-agent` for the stdio child it
 drives on the agent's behalf, and `panel` for the calls the panel's own probe route

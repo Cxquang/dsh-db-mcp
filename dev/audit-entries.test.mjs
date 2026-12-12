@@ -140,6 +140,41 @@ async function main() {
   // A success has no reason to explain, so it must not gain a code either.
   check('audit line: a successful call carries no code', !('code' in auditRecord('list_tables', { datasource: 'shard-a' }, Date.now(), { parsed: { ok: true } }, null, 'dsh-agent')));
 
+  // The Python writer trims and rejects blanks (`server/audit.py`), so the Host
+  // has to apply the same rule or one call gets two different lines. A blank
+  // code is the case that matters: it passes a bare truthiness test, and the
+  // panel then renders an empty span where a reason should be.
+  const blank = Object.assign(new Error('boom'), { code: '   ' });
+  check('audit line: a blank code is not written', !('code' in auditRecord('execute_sql', { sql: 'select 1' }, Date.now(), null, blank, 'dsh-agent')));
+  const padded = Object.assign(new Error('boom'), { code: ' not_running ' });
+  check('audit line: a padded code is trimmed', auditRecord('execute_sql', { sql: 'select 1' }, Date.now(), null, padded, 'dsh-agent').code === 'not_running');
+
+  // A refusal travels as data, and that branch has to hold the same line as the
+  // raised one — the same two rules, on the other side of the `if`.
+  const payloadLine = (error) => auditRecord('execute_sql', { sql: 'select 1' }, Date.now(), { parsed: { ok: false, error } }, null, 'dsh-agent');
+  check('audit line: a payload non-string code is not written', !('code' in payloadLine({ code: { x: 1 }, message: 'nope' })));
+  check('audit line: a payload blank code is not written', !('code' in payloadLine({ code: '  ', message: 'nope' })));
+  check('audit line: a payload padded code is trimmed', payloadLine({ code: ' db_error ', message: 'nope' }).code === 'db_error');
+
+  // The statement is recorded as it was written — literals included. A line has
+  // to be enough to reconstruct the call, which is why the file is documented as
+  // a sensitive one; the cap is the only thing applied to it, and both writers
+  // apply the same cap.
+  const verbatim = auditRecord('execute_sql', { datasource: 'shard-a', sql: "select * from t where phone = '13800138000' and name = 'Ann'" }, Date.now(), { parsed: { ok: true } }, null, 'dsh-agent');
+  check(
+    'audit line: a statement keeps its literals',
+    verbatim.sql === "select * from t where phone = '13800138000' and name = 'Ann'",
+    String(verbatim.sql),
+  );
+  check(
+    'audit line: a doubled quote inside a literal is left alone',
+    auditRecord('execute_sql', { sql: "select * from t where a = 'it''s'" }, Date.now(), { parsed: { ok: true } }, null, 'dsh-agent').sql === "select * from t where a = 'it''s'",
+  );
+  check(
+    'audit line: a long statement is cut to the same cap the Python writer uses',
+    auditRecord('execute_sql', { sql: `select '${'x'.repeat(3000)}'` }, Date.now(), { parsed: { ok: true } }, null, 'dsh-agent').sql.length === 2000,
+  );
+
   // Strict mode already exited inside requireTestPython; without an
   // interpreter outside CI there is nothing to drive, so report the skip the
   // resolver printed and stop.
@@ -289,6 +324,7 @@ async function main() {
       check('scope refusal: the line keeps the sentence', typeof collected[1]?.error === 'string' && collected[1].error.length > 0, JSON.stringify(collected[1]));
       check('scope refusal: the line names the caller', collected[1]?.client === 'dsh-agent', String(collected[1]?.client));
       check('scope refusal: the statement shape is kept', collected[1]?.sql === 'select 1', String(collected[1]?.sql));
+      check('scope refusal: a refusal reports no row count', !('rows' in collected[1]), JSON.stringify(collected[1]));
 
       // A fan-out that names one allowed source and one it may not use: still a
       // refusal, still one line, and the line names both sources asked for — the

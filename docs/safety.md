@@ -300,6 +300,13 @@ sum, when every source reported one). Result rows are never logged. The file
 rotates to `audit.1.jsonl` at 512 KiB and logging can be switched off with
 `auditLog: false`.
 
+The statement is kept as it was written, literals included — no redaction, on
+either side of the wire. That is deliberate: a line has to be enough to
+reconstruct the call, and the values in a predicate are usually the part someone
+looks for afterwards. It also means whatever a caller typed into a `where` reaches
+the file, so **treat `logs/audit.jsonl` as a sensitive file** the way you would a
+query log. Bound values, passwords and result rows are still never written.
+
 The line is written by the Python process that ran the call, not by the Host. That
 matters for outside clients: a VS Code or Cursor pointed straight at the HTTP
 endpoint never passes through the Host, and neither does the stdio process one of

@@ -1337,7 +1337,7 @@ check('audit slow: over 500ms is yellow, over 1s is red', /Number\(entry\.ms \|\
 // apart from "your statement was wrong". It is already searchable; showing it
 // turns the tab into something you read instead of something you query. A line
 // without a code must render nothing — not an empty span, not `undefined`.
-check('audit code: a coded failure names its code beside the outcome', /entry\.code \? h\('span', \{ className: 'dbmcp-hint dbmcp-audit-code' \}, entry\.code\) : null/.test(source))
+check('audit code: a coded failure names its code beside the outcome', /typeof entry\.code === 'string' && entry\.code\.trim\(\)/.test(source) && /className: 'dbmcp-hint dbmcp-audit-code', title: codeText\(t, entry\.code\.trim\(\)\)/.test(source))
 
 // The share tab exports the whole graph + scenes as one JSON bundle and imports
 // it back through a preview/confirm two-step; an import can be undone by id.

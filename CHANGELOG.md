@@ -46,8 +46,34 @@ report of each version in more detail.
   distinguishable from a statement being wrong without searching the file. A call refused
   by a conversation limit also leaves a line at all now: it was returning before anything
   was written, which left the one refusal a user asks about afterwards untraceable.
+- **Both writers apply one `code` rule, on both sides of the wire.** A refusal travels two
+  ways — raised, or returned as `{"ok": false, "error": {"code": …}}` — and the Host and the
+  Python server each handled one of them differently: the Host kept a blank `"   "` (which
+  is truthy, so the tab rendered an empty span) and would write a non-string straight
+  through, while Python trimmed the raised side and did not check the payload side at all.
+  Both now keep only a non-blank string and trim it, from a raised error and from a payload
+  alike, so the same call cannot produce two differently-shaped lines. The panel guards the
+  render too: a line written by an older version carrying a non-string `code` used to throw
+  *Objects are not valid as a React child* and take the whole tab down.
+- **A logged statement is now recorded verbatim, on both sides of the wire.** Only the
+  Python writer reduced a statement to its shape — it replaced quoted literals with `?`
+  before writing, while the Host kept them — so one log told two stories depending on which
+  process spawned the server. Redaction is gone from both: a line has to be enough to
+  reconstruct the call, and the values in a predicate are often the part someone goes looking
+  for afterwards. Both writers now keep the statement as it was called, cut to the same 2000
+  characters, which is what `docs/reference.md` says.
 
 ### Documentation
+- **`docs/reference.md` no longer presents three `code` values as the whole set.** The audit
+  section named `not_running`, `timeout` and `mcp_error` as though they were all a line could
+  carry, when a refusal from the server arrives with `db_error` or `needs_schema` and a
+  conversation limit with `user_error`. It reads as examples now, and says a non-blank string
+  is the only thing written.
+- **The docs no longer claim a statement is redacted.** `docs/reference.md`, `docs/cli.md`
+  and `docs/cli.zh.md` all said string literals were replaced by `?` before the line was
+  written. With redaction gone from both writers the statement is recorded as it was called,
+  cut to 2000 characters, so all three now say that and keep the advice to treat the file as
+  sensitive.
 - **`docs/development.md` lists the suites it was missing.** The command list had no
   `test:setup-stream`, and the suite table had no row for `tool-groups`, `schema-listing`,
   `scope` or `target-change-permissions` — four suites that `npm test` runs and that the

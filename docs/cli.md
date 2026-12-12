@@ -393,9 +393,9 @@ transport ran it — the client's stdio child, the DSH panel, or the page's own
 ```
 
 The file is a plain JSON-lines log, so `Get-Content -Tail 20` (or `tail -20`) answers
-the same question without the page. String literals in a statement are replaced by
-`?`, and result rows and bound values are never written — the file answers *who ran
-what*, not *what it returned*.
+the same question without the page. A statement is recorded as it was written, cut to
+2000 characters, and result rows and bound values are never written — the file answers
+*who ran what*, not *what it returned*. Treat it as a sensitive file for that reason.
 
 The `mcp` subcommand sets `DB_MCP_AUDIT=1` in the child itself, so the log works even
 if the client's configuration was written by an older version or typed by hand. A

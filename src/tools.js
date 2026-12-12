@@ -24,6 +24,11 @@ export const TOOL_PREFIX = 'mcp__db__';
    at the same number (`MAX_CONFIRM` in `server/audit.py`). */
 const MAX_AUDIT_SOURCES = 20;
 
+/* How much of a statement an audit line keeps. The tail of a huge one says
+   nothing the head did not, and the Python writer cuts at the same number
+   (`MAX_SQL` in `server/audit.py`). */
+const MAX_AUDIT_SQL = 2000;
+
 /**
  * How the panel groups the tools it lists: the order here is the order the page
  * shows, and each entry is one switch.
@@ -648,6 +653,35 @@ function auditSources(call) {
  * beside the single-source computation rather than folded into it, because the
  * fallbacks are in a different place rather than merely later in the same one.
  */
+/**
+ * One `code` value, or nothing — the rule both writers follow.
+ *
+ * The Python writer (`server/audit.py`, `entry`) accepts a `code` only when it
+ * is a string with something in it after trimming. The Host has to apply the
+ * same rule or the same call would be logged one way or the other depending on
+ * which process spawned the server, which is the one thing the two writers
+ * exist to avoid. A number or an object there is a malformed error, not a
+ * reason: writing it would put `[object Object]` in the file. A blank one is
+ * worse than an absent one — it passes a truthiness test and the panel then
+ * renders an empty span where the reason should be.
+ */
+function auditCode(value) {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+/**
+ * A statement, as it was written, cut to the cap.
+ *
+ * Recorded verbatim rather than reduced to its shape: a line has to be enough to
+ * reconstruct the call, and the values in a predicate are often the part someone
+ * goes looking for afterwards. That is why the file is documented as a sensitive
+ * one. The Python writer applies the same cap (`audit_sql` in
+ * `server/audit.py`), so the same call reads the same from either side.
+ */
+function auditSql(sql) {
+  return String(sql).slice(0, MAX_AUDIT_SQL);
+}
+
 function fanOutRows(parsed) {
   if (!parsed || typeof parsed !== 'object') return undefined;
   const merged = parsed.merged;
@@ -688,15 +722,16 @@ export function auditRecord(name, args, startedAt, outcome, error, client) {
   // of sources the call actually named.
   const sources = auditSources(call);
   if (sources) entry.sources = sources;
-  if (typeof call.sql === 'string') entry.sql = call.sql.slice(0, 2000);
+  if (typeof call.sql === 'string') entry.sql = auditSql(call.sql);
   if (typeof call.table === 'string') entry.table = call.table;
   if (error) {
     entry.error = String((error && error.message) || error);
     /* A raised error names its own reason when it carries one — `McpError` does
        (`not_running`, `timeout`, `mcp_error`). Without it every raised failure
-       reads the same in the tab. Only a real string: a number or an object is a
-       claim the code does not make. */
-    if (typeof error.code === 'string' && error.code) entry.code = error.code;
+       reads the same in the tab. `auditCode` is the same rule the Python writer
+       applies: a real, non-blank string or nothing at all. */
+    const code = auditCode(error.code);
+    if (code) entry.code = code;
   } else {
     const parsed = outcome && outcome.parsed;
     // A write reports how many rows it touched; a read reports how many came back.
@@ -704,10 +739,12 @@ export function auditRecord(name, args, startedAt, outcome, error, client) {
     if (typeof rows !== 'number') rows = fanOutRows(parsed);
     if (typeof rows === 'number') entry.rows = rows;
     // A refusal travels as data, so the code and the sentence live in the
-    // payload — the same fields the Python writer lifts out of it.
+    // payload — the same fields the Python writer lifts out of it, under the
+    // same `code` rule the raised branch above just applied.
     const failure = parsed && parsed.error;
     if (failure && typeof failure === 'object') {
-      if (failure.code) entry.code = failure.code;
+      const code = auditCode(failure.code);
+      if (code) entry.code = code;
       if (failure.message) entry.error = String(failure.message);
     }
   }
@@ -1143,6 +1180,12 @@ export function createBridge({
           render: (_args, value) => [{ type: 'text', text: renderResult(value) }],
         },
         execute: async (args, exec) => {
+          /* Captured before `allowedSources`, because a refusal's line is written
+             here and its `ms` should cover the wait the model actually had. The
+             accepted path takes its own timestamp inside `invoke`, so `ms` on a
+             line covers the call rather than this prelude — two rows on the same
+             tab measure different spans, which is correct for what each one is
+             reporting. */
           const startedAt = Date.now();
           const call = args && typeof args === 'object' ? args : {};
           const allowed = await allowedSources(exec);

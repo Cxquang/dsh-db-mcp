@@ -278,23 +278,59 @@ class AuditTest(unittest.TestCase):
             line = audit.entry("execute_sql", {"datasource": "pg"}, 0.0, None, error, now=0)
         self.assertNotIn("code", line)
 
+    def test_an_exception_with_a_blank_code_adds_no_code_key(self):
+        # The Host rejects the same two shapes (`auditCode` in `src/tools.js`).
+        # A blank one is the worse of the pair: it passes a truthiness test and
+        # the panel then renders an empty span where the reason should be.
+        class Blank(Exception):
+            code = "   "
+
+        try:
+            raise Blank("boom")
+        except Blank as error:
+            line = audit.entry("execute_sql", {"datasource": "pg"}, 0.0, None, error, now=0)
+        self.assertNotIn("code", line)
+
+    def test_a_padded_code_is_trimmed(self):
+        class Padded(Exception):
+            code = " not_running "
+
+        try:
+            raise Padded("boom")
+        except Padded as error:
+            line = audit.entry("execute_sql", {"datasource": "pg"}, 0.0, None, error, now=0)
+        self.assertEqual(line["code"], "not_running")
+
+    def test_a_payload_code_is_normalised_like_a_raised_one(self):
+        # The same rule on the other side of the `if`: a refusal travels as data,
+        # and a malformed code there must not reach the file either.
+        non_string = audit.entry("execute_sql", {"datasource": "pg"}, 0.0, {"ok": False, "error": {"code": {"x": 1}, "message": "nope"}}, None, now=0)
+        self.assertNotIn("code", non_string)
+        self.assertEqual(non_string["error"], "nope")
+        blank = audit.entry("execute_sql", {"datasource": "pg"}, 0.0, {"ok": False, "error": {"code": "  ", "message": "nope"}}, None, now=0)
+        self.assertNotIn("code", blank)
+        padded = audit.entry("execute_sql", {"datasource": "pg"}, 0.0, {"ok": False, "error": {"code": " db_error ", "message": "nope"}}, None, now=0)
+        self.assertEqual(padded["code"], "db_error")
+
     def test_a_long_statement_is_cut_to_its_head(self):
         line = audit.entry("execute_sql", {"sql": "x" * 5000}, 0.0, {"ok": True}, None, now=0)
         self.assertEqual(len(line["sql"]), audit.MAX_SQL)
 
-    def test_sql_literals_including_phone_and_id_are_redacted(self):
+    def test_sql_literals_are_recorded_verbatim(self):
         sql = (
             "select * from t_customer where phone = '13800138000' "
             "and id_card = '110101199001011234' and name = '张三'"
         )
         line = audit.entry("execute_sql", {"sql": sql}, 0.0, {"ok": True}, None, now=0)
-        self.assertIn("sql", line)
-        # The statement shape survives; the person's values do not.
-        self.assertIn("t_customer", line["sql"])
-        self.assertNotIn("13800138000", json.dumps(line, ensure_ascii=False))
-        self.assertNotIn("110101199001011234", json.dumps(line, ensure_ascii=False))
-        self.assertNotIn("张三", json.dumps(line, ensure_ascii=False))
-        self.assertIn("?", line["sql"])
+        # The statement is the record: it is written as it was called, so the line
+        # is enough to reconstruct the call. The file is documented as sensitive
+        # for exactly this reason.
+        self.assertEqual(line["sql"], sql)
+
+    def test_a_doubled_quote_inside_a_literal_is_left_alone(self):
+        sql = "select * from t where a = 'it''s'"
+        line = audit.entry("execute_sql", {"sql": sql}, 0.0, {"ok": True}, None, now=0)
+        self.assertEqual(line["sql"], sql)
 
     def test_a_bind_parameter_placeholder_is_kept(self):
         line = audit.entry(

@@ -30,7 +30,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import threading
 import time
 from datetime import datetime, timezone
@@ -46,15 +45,28 @@ MAX_SQL = 2000
 MAX_CONFIRM = 20
 TOOL_PREFIX = "mcp__db__"
 
-# A statement in the log is there to say *what shape* of query ran, never what
-# it looked up. Quoted literals are replaced with a bind marker so a phone
-# number, an ID card or a name in a hand-typed WHERE never lands in the file.
-_SQL_LITERAL = re.compile(r"'(?:[^']|'')*'")
+
+def audit_sql(sql: str, cap: int = MAX_SQL) -> str:
+    """The statement as it was written, cut to the cap.
+
+    It is recorded verbatim, literals included: a line has to be enough to
+    reconstruct the call, and a predicate's values are usually the part someone
+    is looking for afterwards. That is also why the file is documented as a
+    sensitive one — see `docs/reference.md`.
+    """
+    return str(sql)[:cap]
 
 
-def redact_sql(sql: str, cap: int = MAX_SQL) -> str:
-    """Keep the SQL shape, replace every quoted literal, then cut to the cap."""
-    return _SQL_LITERAL.sub("?", str(sql))[:cap]
+def _code(value) -> str:
+    """One `code` value, or nothing — the rule both writers follow.
+
+    The Host applies the same rule (`auditCode` in `src/tools.js`): a real,
+    non-blank string or nothing at all. A number or an object there is a
+    malformed error rather than a reason, and a blank one is worse than an
+    absent one — it survives a truthiness test and the panel then renders an
+    empty span where the reason should be.
+    """
+    return str(value).strip() if isinstance(value, str) else ""
 
 
 def path() -> Path:
@@ -213,7 +225,7 @@ def entry(name: str, args, started: float, outcome, error, now: float | None = N
         record["client"] = client.strip()
     sql = call.get("sql")
     if isinstance(sql, str):
-        record["sql"] = redact_sql(sql)
+        record["sql"] = audit_sql(sql)
     table = call.get("table")
     if isinstance(table, str):
         record["table"] = table
@@ -230,16 +242,19 @@ def entry(name: str, args, started: float, outcome, error, now: float | None = N
         # The Host lifts the same field out of a `McpError`. `DbError`,
         # `StoreError` and `WriteBlocked` all carry `code`, so a raised failure
         # names its reason instead of arriving as an anonymous traceback line.
-        code = getattr(error, "code", None)
-        if isinstance(code, str) and code.strip():
-            record["code"] = code.strip()
+        code = _code(error.code) if hasattr(error, "code") else ""
+        if code:
+            record["code"] = code
         return record
     # A tool reports a failure as data (`{"ok": false, "error": {...}}`), not by
-    # raising, so the code has to be lifted out of the payload.
+    # raising, so the code has to be lifted out of the payload — under the same
+    # rule the raised branch above just applied (`_code`).
     if isinstance(outcome, dict):
         failure = outcome.get("error")
-        if isinstance(failure, dict) and failure.get("code"):
-            record["code"] = failure["code"]
+        if isinstance(failure, dict):
+            code = _code(failure.get("code"))
+            if code:
+                record["code"] = code
             if failure.get("message"):
                 record["error"] = str(failure["message"])
         rows = _rows_of(outcome)

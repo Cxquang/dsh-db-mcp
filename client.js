@@ -16772,7 +16772,22 @@ function groupTables(tables) {
                               { className: entry.ok ? 'dbmcp-audit-ok is-ok' : 'dbmcp-audit-ok is-error' },
                               entry.ok ? t('audit.ok') : t('audit.err'),
                             ),
-                            entry.code ? h('span', { className: 'dbmcp-hint dbmcp-audit-code' }, entry.code) : null,
+                            /* A log line from an older version, or one written by
+                               something that is not one of the two writers, can
+                               carry a non-string `code` — and React throws on an
+                               object child, which would take the whole tab down
+                               rather than one row. A blank one would render an
+                               empty span, so it counts as absent too. The visible
+                               text stays the raw token; the hover explanation
+                               comes from the dictionary that already names every
+                               code the server can emit. */
+                            typeof entry.code === 'string' && entry.code.trim()
+                              ? h(
+                                  'span',
+                                  { className: 'dbmcp-hint dbmcp-audit-code', title: codeText(t, entry.code.trim()) || entry.code.trim() },
+                                  entry.code.trim(),
+                                )
+                              : null,
                             typeof entry.rows === 'number'
                               ? h('span', { className: 'dbmcp-hint' }, t('audit.rows').replace('{n}', String(entry.rows)))
                               : null,
