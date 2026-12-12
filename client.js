@@ -9359,7 +9359,12 @@ function groupTables(tables) {
           setWebUiBusy(false)
         }
       }
-      const AUDIT_PAGE = 12
+      /* How many rows a page holds before anyone says otherwise. The Host caps a
+         read at 200, so the options stop well short of it: a reader who wants
+         more than a hundred audit lines on one screen is reading a file, not a
+         panel. */
+      const AUDIT_PAGE_DEFAULT = 12
+      const AUDIT_PAGE_SIZES = [12, 25, 50, 100]
       /* How much of a running install the page shows: the tail is what matters
          (pip's last word is the reason), and an unbounded log would push the
          rows it belongs to off the card. */
@@ -9367,8 +9372,9 @@ function groupTables(tables) {
       const [settings, setSettings] = React.useState(null)
       /* What the reader asked for, not what came back: the filters live in one
          object so a request is built from one place and `auditParams` stays
-         pure. The answer is kept beside them. */
-      const [auditQuery, setAuditQuery] = React.useState({ query: '', outcome: '', client: '' })
+         pure. The answer is kept beside them. The page size rides with the
+         filters because a request is built from this one object. */
+      const [auditQuery, setAuditQuery] = React.useState({ query: '', outcome: '', client: '', limit: AUDIT_PAGE_DEFAULT })
       /* `entries` is the page on screen; `total` is every line in the file and
          `matched` is what the filters admit. `offset` is where this page starts
          in the filtered log and `limit` is how many lines a page holds — the
@@ -9380,7 +9386,7 @@ function groupTables(tables) {
          it. */
       const [audit, setAudit] = React.useState({
         entries: [], total: 0, matched: 0, clients: [], file: null, error: null, rotated: null,
-        segments: [], segmentsTruncated: false, offset: 0, limit: AUDIT_PAGE,
+        segments: [], segmentsTruncated: false, offset: 0, limit: AUDIT_PAGE_DEFAULT,
       })
       const [auditLoaded, setAuditLoaded] = React.useState(false)
       const [auditBusy, setAuditBusy] = React.useState(false)
@@ -9676,7 +9682,7 @@ function groupTables(tables) {
             segments: payload.segments || [],
             segmentsTruncated: payload.segmentsTruncated === true,
             offset: payload.offset === undefined ? 0 : Math.max(0, Math.floor(Number(payload.offset) || 0)),
-            limit: Math.max(1, Math.floor(Number(payload.limit) || AUDIT_PAGE)),
+            limit: Math.max(1, Math.floor(Number(payload.limit) || AUDIT_PAGE_DEFAULT)),
           }
         })
         setAuditLoaded(true)
@@ -9734,7 +9740,7 @@ function groupTables(tables) {
          newest page; a later refresh is an explicit button, and load more asks
          for the next slice by offset. */
       const auditSeq = React.useRef(0)
-      const auditQueryRef = React.useRef({ query: '', outcome: '', client: '' })
+      const auditQueryRef = React.useRef({ query: '', outcome: '', client: '', limit: AUDIT_PAGE_DEFAULT })
 
       const loadAudit = React.useCallback(async (patch = {}) => {
         /* No "already busy, drop it" guard here. A dropped search request can
@@ -9743,7 +9749,7 @@ function groupTables(tables) {
            the ticket below decides which answer survives. */
         const next = { ...auditQueryRef.current, ...patch }
         const offset = typeof next.offset === 'number' ? Math.max(0, Math.floor(next.offset)) : 0
-        const limit = AUDIT_PAGE
+        const limit = Math.max(1, Math.min(200, Math.floor(Number(next.limit) || AUDIT_PAGE_DEFAULT)))
         const ticket = auditSeq.current + 1
         auditSeq.current = ticket
         setAuditBusy(true)
@@ -9752,7 +9758,7 @@ function groupTables(tables) {
           // An answer that is no longer the latest is dropped: a keystroke
           // already asked for a newer one, and merging would show both.
           if (ticket !== auditSeq.current) return
-          auditQueryRef.current = { query: next.query, outcome: next.outcome, client: next.client }
+          auditQueryRef.current = { query: next.query, outcome: next.outcome, client: next.client, limit }
           setAuditQuery(auditQueryRef.current)
           applyAuditPayload(payload)
         } catch (error) {
@@ -9784,29 +9790,41 @@ function groupTables(tables) {
         return () => clearTimeout(handle)
       }, [auditSearch, auditQuery.query, auditLoaded, loadAudit])
 
-      /* One screenful per page. The Host filters and pages the whole file, so a
-         step moves the window by offset instead of growing the list; the counter
-         below tells the reader where the window sits. */
-      const auditPages = Math.max(1, Math.ceil(audit.matched / AUDIT_PAGE))
-      const auditPage = Math.min(auditPages, Math.floor(audit.offset / AUDIT_PAGE) + 1)
-      const auditHasPrev = audit.offset > 0
-      const auditHasNext = audit.offset + AUDIT_PAGE < audit.matched
+      /* One page is `audit.limit` rows, and the Host reports back the size it
+         actually used — so the counter and the offsets are computed from the
+         answer rather than from a constant that a size change would silently
+         contradict. */
+      const auditPerPage = Math.max(1, Math.min(200, Math.floor(Number(audit.limit) || AUDIT_PAGE_DEFAULT)))
+      const auditPages = Math.max(1, Math.ceil(audit.matched / auditPerPage))
+      const auditPage = Math.min(auditPages, Math.floor(audit.offset / auditPerPage) + 1)
+      const auditHasPrev = auditPage > 1
+      const auditHasNext = auditPage < auditPages
 
-      const auditPrev = React.useCallback(() => {
-        void loadAudit({ offset: Math.max(0, audit.offset - AUDIT_PAGE) })
-      }, [audit.offset, loadAudit])
+      /* Every way of moving — a number, an arrow, an ellipsis — lands here, so
+         the clamp lives in one place: a page past either end is the end itself,
+         and a page that is not a number is page one. */
+      const auditGo = React.useCallback((page) => {
+        const target = Math.max(1, Math.min(auditPages, Math.floor(Number(page) || 1)))
+        void loadAudit({ offset: (target - 1) * auditPerPage })
+      }, [auditPages, auditPerPage, loadAudit])
 
-      const auditNext = React.useCallback(() => {
-        void loadAudit({ offset: audit.offset + AUDIT_PAGE })
-      }, [audit.offset, loadAudit])
+      const auditPrev = React.useCallback(() => auditGo(auditPage - 1), [auditGo, auditPage])
+
+      const auditNext = React.useCallback(() => auditGo(auditPage + 1), [auditGo, auditPage])
+
+      /* An ellipsis moves five pages, which is the step every pager that draws
+         one uses: far enough to be worth a click, near enough to stay readable. */
+      const auditJumpGap = React.useCallback((direction) => {
+        auditGo(auditPage + (Number(direction) || 1) * 5)
+      }, [auditGo, auditPage])
 
       /* Re-read the page on screen. Rotated segments are deleted by the retention
          setting between two reads, which shortens the log: snapping to the last
          page that still exists beats landing on an empty one. */
       const refreshAudit = React.useCallback(() => {
-        const lastStart = Math.max(0, Math.floor((Math.max(1, audit.matched) - 1) / AUDIT_PAGE) * AUDIT_PAGE)
+        const lastStart = Math.max(0, (auditPages - 1) * auditPerPage)
         void loadAudit({ offset: Math.min(audit.offset, lastStart) })
-      }, [audit.matched, audit.offset, loadAudit])
+      }, [auditPages, auditPerPage, audit.offset, loadAudit])
 
       const data = state.data
       const apiOk = state.status === 'ready' && data && data.ok === true
@@ -16969,7 +16987,7 @@ function groupTables(tables) {
                         ),
                       )
                     : null,
-                  h('p', { className: 'dbmcp-hint' }, fmt(t('audit.pageHint'), { matched: audit.matched, per: AUDIT_PAGE })),
+                  h('p', { className: 'dbmcp-hint' }, fmt(t('audit.pageHint'), { matched: audit.matched, per: auditPerPage })),
                   h('p', { className: 'dbmcp-hint' }, t('audit.hint')),
                   h('p', { className: 'dbmcp-hint' }, t('audit.tz').replace('{zone}', zoneLabel())),
                   audit.file ? h('p', { className: 'dbmcp-hint' }, `${t('audit.file')}: ${audit.file}`) : null,

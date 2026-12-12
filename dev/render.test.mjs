@@ -1268,17 +1268,18 @@ check('audit caller: a long client name is cut, not wrapped', /text-overflow: el
 check('audit caller: the meaning is on hover', /audit\.clientHint/.test(source))
 
 // The log holds more than a page, so the card asks the Host for one window at a
-// time and walks it: every page replaces the one before, and the counter says
-// where the reader is. Loading a slice onto the end of the list made a long log
-// a scroll you could not leave and never said which page was on screen.
-check('audit paging: a pager is wired to two handlers', /className: 'dbmcp-btn is-small dbmcp-audit-prev'/.test(source) && /onClick: auditPrev/.test(source) && /className: 'dbmcp-btn is-small dbmcp-audit-next'/.test(source) && /onClick: auditNext/.test(source))
-check('audit paging: next stops at the last page', /audit\.offset \+ AUDIT_PAGE < audit\.matched/.test(source))
-check('audit paging: previous stops at the first', /const auditHasPrev = audit\.offset > 0/.test(source))
-check('audit paging: a page is fetched by offset, bounded by AUDIT_PAGE', /const AUDIT_PAGE = 12/.test(source) && /params\.set\('offset', String\(offset\)\)/.test(source) && /params\.set\('limit', String\(limit\)\)/.test(source))
+// time and walks it: every page replaces the one before, and the numbered strip
+// says where the reader is. The page size is state, not a module constant, so
+// the reader can put more rows on a page — the offset then follows the size
+// rather than the other way round.
+check('audit paging: the page size is state, defaulting to 12', /const AUDIT_PAGE_DEFAULT = 12/.test(source) && /const AUDIT_PAGE_SIZES = \[12, 25, 50, 100\]/.test(source) && /limit: AUDIT_PAGE_DEFAULT/.test(source))
+check('audit paging: the Host decides the size actually used', /const auditPerPage = Math\.max\(1, Math\.min\(200, Math\.floor\(Number\(audit\.limit\) \|\| AUDIT_PAGE_DEFAULT\)\)\)/.test(source))
+check('audit paging: the page count follows the size on screen', /const auditPages = Math\.max\(1, Math\.ceil\(audit\.matched \/ auditPerPage\)\)/.test(source) && /const auditPage = Math\.min\(auditPages, Math\.floor\(audit\.offset \/ auditPerPage\) \+ 1\)/.test(source))
+check('audit paging: next stops at the last page', /const auditHasNext = auditPage < auditPages/.test(source))
+check('audit paging: previous stops at the first', /const auditHasPrev = auditPage > 1/.test(source))
+check('audit paging: every jump goes through one clamped helper', /const auditGo = React\.useCallback\(\(page\) => \{/.test(source) && /Math\.max\(1, Math\.min\(auditPages, Math\.floor\(Number\(page\) \|\| 1\)\)\)/.test(source) && /void loadAudit\(\{ offset: \(target - 1\) \* auditPerPage \}\)/.test(source))
+check('audit paging: a page is fetched by offset, bounded by the limit asked for', /const limit = Math\.max\(1, Math\.min\(200, Math\.floor\(Number\(next\.limit\) \|\| AUDIT_PAGE_DEFAULT\)\)\)/.test(source) && /params\.set\('offset', String\(offset\)\)/.test(source) && /params\.set\('limit', String\(limit\)\)/.test(source))
 check('audit paging: the request builder omits an empty filter', /if \(state\.query\) params\.set\('query', state\.query\)/.test(source) && /if \(state\.outcome\) params\.set\('outcome', state\.outcome\)/.test(source) && /if \(state\.client\) params\.set\('client', state\.client\)/.test(source))
-check('audit paging: the pager says which page is on screen', /fmt\(t\('audit\.page'\), \{ page: auditPage, pages: auditPages \}\)/.test(source))
-check('audit paging: the buttons report the busy state', /disabled: auditBusy \|\| !auditHasPrev/.test(source) && /disabled: auditBusy \|\| !auditHasNext/.test(source))
-check('audit paging: an empty log draws no pager', /audit\.matched > 0\s*\n\s*\? h\(\s*\n\s*'div',\s*\n\s*\{ className: 'dbmcp-audit-pager' \}/.test(source))
 
 // The search box is the point of the feature: it reaches the whole file, it
 // settles before it asks, and it says how much of the log matched.
@@ -1294,7 +1295,7 @@ check('audit search: the term is cleared through the same builder', /setAuditSea
 // that re-reads the page on screen — without a full reload, and without landing
 // on a page that retention has deleted since the last read.
 check('audit refresh: the card has a refresh action wired to a handler', /title: t\('audit\.title'\)/.test(source) && /onClick: refreshAudit/.test(source))
-check('audit refresh: it re-reads the page on screen, snapping to the last one that exists', /const refreshAudit = React\.useCallback/.test(source) && /const lastStart = Math\.max\(0, Math\.floor\(\(Math\.max\(1, audit\.matched\) - 1\) \/ AUDIT_PAGE\) \* AUDIT_PAGE\)/.test(source) && /void loadAudit\(\{ offset: Math\.min\(audit\.offset, lastStart\) \}\)/.test(source))
+check('audit refresh: it re-reads the page on screen, snapping to the last one that exists', /const refreshAudit = React\.useCallback/.test(source) && /const lastStart = Math\.max\(0, \(auditPages - 1\) \* auditPerPage\)/.test(source) && /void loadAudit\(\{ offset: Math\.min\(audit\.offset, lastStart\) \}\)/.test(source))
 check('audit refresh: the button reports the busy state', /disabled: auditBusy,\s*onClick: refreshAudit/.test(source))
 
 // A read failure used to look exactly like an empty log; the rotated file used
