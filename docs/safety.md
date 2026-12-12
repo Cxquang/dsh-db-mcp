@@ -297,8 +297,10 @@ time, tool, caller, source, duration, row count, the SQL truncated to 2000
 characters, and the error when it failed. A multi-source call carries a `sources`
 array rather than a single `datasource`, and its row count is the merged one (the
 sum, when every source reported one). Result rows are never logged. The file
-rotates to `audit.1.jsonl` at 512 KiB and logging can be switched off with
-`auditLog: false`.
+rotates to `audit.<k>.jsonl` at 512 KiB — `audit.1.jsonl` first, then `audit.2.jsonl`
+and so on, so older history is kept rather than replaced. `auditRetentionSegments`
+(default `0`, meaning keep forever) is how many of those segments are kept, and
+logging can be switched off with `auditLog: false`.
 
 The statement is kept as it was written, literals included — no redaction, on
 either side of the wire. That is deliberate: a line has to be enough to

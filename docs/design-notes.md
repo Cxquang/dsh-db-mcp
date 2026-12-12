@@ -297,7 +297,7 @@
 | `secret.key` | 0600 | 32 字节 base64url 密钥，首次使用时生成，从不轮换；**删掉它等于一次性撤销全部口令** |
 | `settings.json` | 0600 | 全局写开关、审计开关、HTTP 端点开关与端口、关掉的工具、默认行数 |
 | `sessions.json` | 0600 | 每个会话的数据源白名单 `{sessions:{<id>:{ids[],updatedAt}}}`；缺文件或空清单即不限制 |
-| `logs/audit.jsonl` | 0600 | 审计日志，超过 512 KB 轮转为 `logs/audit.1.jsonl` |
+| `logs/audit.jsonl` | 0600 | 审计日志，超过 512 KB 轮转为编号分片 `logs/audit.<k>.jsonl`（保留策略见 `auditRetentionSegments`） |
 | `logs/mcp.log` | 0600 | Python stderr |
 | `.venv/` | — | 插件自带的 Python 环境（`server/requirements.txt`） |
 
@@ -333,6 +333,7 @@ Host `Config` 只剩引导阶段需要的几项：
 |---|---|---|
 | `allowWrite` | `false` | 全局写开关；翻转时 Host 会**同时**重启 stdio 与 HTTP 两个 Python 子进程 |
 | `auditLog` | `true` | 是否写审计 |
+| `auditRetentionSegments` | `0` | 轮转分片保留的**段数**，`0` 为永久保留；只保留 `k` 最大的若干段，`audit.jsonl` 永不删除 |
 | `httpEnabled` | `true` | 插件启动时是否带起 Streamable HTTP 端点 |
 | `httpPort` | `8765` | 端点端口，1024–65535；被占用时自动顺延到下一个空闲端口 |
 | `disabledTools` | `[]` | 工具页关掉的工具名（只影响 DSH 注册，不影响 Python 发布的工具面） |

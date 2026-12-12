@@ -74,7 +74,6 @@ const SETTINGS_FILE = "settings.json";
 // means "no limit": every source stays reachable.
 const SCOPES_FILE = "sessions.json";
 const AUDIT_FILE = "logs/audit.jsonl";
-const AUDIT_ROTATED_FILE = "logs/audit.1.jsonl";
 /* Rotation numbers its output instead of overwriting one fixed name, so history
    accumulates. `audit.1.jsonl` is still the first rotation ever, which keeps every
    older note and test about that name true. */

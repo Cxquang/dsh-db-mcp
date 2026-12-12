@@ -33,6 +33,17 @@ report of each version in more detail.
   quotes treated literally, and it settles for 250 ms before asking. No database was
   added: the file rotates at 512 KiB, which caps it near 2300 lines and about 40 ms of
   parsing.
+- **The audit tab searches the rotated history, and that history can expire.** Rotation used
+  to rename the live file to `audit.1.jsonl` and overwrite it on the next rotation, so anything
+  older than one rotation was gone — the paging above reached further back, but only as far as
+  the live file went. It now numbers its output (`audit.1.jsonl`, `audit.2.jsonl`, …) and
+  `GET /audit` parses every retained segment oldest-first, so search and paging reach the whole
+  history. No database was added: the set is bounded by a 40-segment read cap (about 97 days at
+  the measured 967 calls a day), which the answer reports as `segmentsTruncated` instead of
+  growing without limit. `auditRetentionSegments` in `settings.json` (a count, `0`–`200`,
+  default `0` = keep everything) keeps the newest N rotated segments and deletes the oldest
+  past that, at the next rotation and immediately on save; the live file is never deleted, and
+  the count is the promise — not a number of days, which no file mtime can honestly measure.
 
 ### Fixed
 - **The tools card's grouping is now covered by `npm test`.** `dev/tool-groups.test.mjs`
