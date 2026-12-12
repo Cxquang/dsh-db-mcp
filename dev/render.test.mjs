@@ -1267,13 +1267,18 @@ check('audit caller: it is quieter than the tool pill', /color: var\(--dsw-alias
 check('audit caller: a long client name is cut, not wrapped', /text-overflow: ellipsis/.test(auditClientRule) && /white-space: nowrap/.test(auditClientRule))
 check('audit caller: the meaning is on hover', /audit\.clientHint/.test(source))
 
-// The log holds more than a page, so "load more" asks the Host for the next
-// slice by offset and hides once every matching line is on screen.
-check('audit paging: a load-more button is wired to a handler', /className: 'dbmcp-btn is-small dbmcp-audit-more'/.test(source) && /onClick: auditMore/.test(source))
-check('audit paging: the button hides once every match is shown', /audit\.entries\.length < audit\.matched/.test(source))
+// The log holds more than a page, so the card asks the Host for one window at a
+// time and walks it: every page replaces the one before, and the counter says
+// where the reader is. Loading a slice onto the end of the list made a long log
+// a scroll you could not leave and never said which page was on screen.
+check('audit paging: a pager is wired to two handlers', /className: 'dbmcp-btn is-small dbmcp-audit-prev'/.test(source) && /onClick: auditPrev/.test(source) && /className: 'dbmcp-btn is-small dbmcp-audit-next'/.test(source) && /onClick: auditNext/.test(source))
+check('audit paging: next stops at the last page', /audit\.offset \+ AUDIT_PAGE < audit\.matched/.test(source))
+check('audit paging: previous stops at the first', /const auditHasPrev = audit\.offset > 0/.test(source))
 check('audit paging: a page is fetched by offset, bounded by AUDIT_PAGE', /const AUDIT_PAGE = 12/.test(source) && /params\.set\('offset', String\(offset\)\)/.test(source) && /params\.set\('limit', String\(limit\)\)/.test(source))
 check('audit paging: the request builder omits an empty filter', /if \(state\.query\) params\.set\('query', state\.query\)/.test(source) && /if \(state\.outcome\) params\.set\('outcome', state\.outcome\)/.test(source) && /if \(state\.client\) params\.set\('client', state\.client\)/.test(source))
-check('audit paging: the button reports a busy state', /auditBusy \? t\('audit\.loadingMore'\) : t\('audit\.loadMore'\)/.test(source))
+check('audit paging: the pager says which page is on screen', /fmt\(t\('audit\.page'\), \{ page: auditPage, pages: auditPages \}\)/.test(source))
+check('audit paging: the buttons report the busy state', /disabled: auditBusy \|\| !auditHasPrev/.test(source) && /disabled: auditBusy \|\| !auditHasNext/.test(source))
+check('audit paging: an empty log draws no pager', /audit\.matched > 0\s*\n\s*\? h\(\s*\n\s*'div',\s*\n\s*\{ className: 'dbmcp-audit-pager' \}/.test(source))
 
 // The search box is the point of the feature: it reaches the whole file, it
 // settles before it asks, and it says how much of the log matched.
@@ -1281,15 +1286,15 @@ check('audit search: the card carries a search box', /className: 'dbmcp-input db
 check('audit search: typing settles before it asks', /const AUDIT_SEARCH_DEBOUNCE = 250/.test(source) && /const handle = setTimeout\(/.test(source) && /clearTimeout\(handle\)/.test(source) && source.slice(source.indexOf('const handle = setTimeout('), source.indexOf('}, AUDIT_SEARCH_DEBOUNCE)')).includes('auditSearch'))
 check('audit search: a settled term goes to the first page', /const settled = auditSearch\.trim\(\)/.test(source) && /settled === auditQuery\.query/.test(source) && /loadAudit\(\{ query: settled, offset: 0 \}\)/.test(source))
 check('audit search: the meaning is on hover', /audit\.searchHint/.test(source))
-check('audit search: it reports how much of the log matched', /audit\.matched/.test(source) && /audit\.showing/.test(source))
+check('audit search: it reports how much of the log matched', /audit\.matched/.test(source) && /audit\.pageHint/.test(source))
 check('audit search: an empty box sends no query', /if \(state\.query\) params\.set\('query', state\.query\)/.test(source))
 check('audit search: the term is cleared through the same builder', /setAuditSearch\(''\)[\s\S]{0,120}loadAudit\(\{ query: ''/.test(source))
 
 // The log keeps growing while the panel is open, so the card carries a refresh
-// that re-reads it in place — without a full reload, and without throwing away
-// how many older entries the reader has already revealed with "load more".
+// that re-reads the page on screen — without a full reload, and without landing
+// on a page that retention has deleted since the last read.
 check('audit refresh: the card has a refresh action wired to a handler', /title: t\('audit\.title'\)/.test(source) && /onClick: refreshAudit/.test(source))
-check('audit refresh: it re-reads the current page, not a fresh small one', /const refreshAudit = React\.useCallback/.test(source) && /Math\.max\(AUDIT_PAGE, audit\.entries\.length\)/.test(source))
+check('audit refresh: it re-reads the page on screen, snapping to the last one that exists', /const refreshAudit = React\.useCallback/.test(source) && /const lastStart = Math\.max\(0, Math\.floor\(\(Math\.max\(1, audit\.matched\) - 1\) \/ AUDIT_PAGE\) \* AUDIT_PAGE\)/.test(source) && /void loadAudit\(\{ offset: Math\.min\(audit\.offset, lastStart\) \}\)/.test(source))
 check('audit refresh: the button reports the busy state', /disabled: auditBusy,\s*onClick: refreshAudit/.test(source))
 
 // A read failure used to look exactly like an empty log; the rotated file used
@@ -1318,7 +1323,7 @@ check('audit lazy load: entering the tab reads the first page', /tab === 'audit'
 // and drops an answer whose number is no longer the latest.
 check('audit race: every request takes a number', /const auditSeq = React\.useRef\(0\)/.test(source) && /const ticket = auditSeq\.current \+ 1[\s\S]{0,80}auditSeq\.current = ticket/.test(source))
 check('audit race: a stale answer is dropped', /if \(ticket !== auditSeq\.current\) return/.test(source))
-check('audit paging: load more appends, a fresh page replaces', /append \? \[\.\.\.current\.entries, \.\.\.page\] : page/.test(source))
+check('audit paging: every page replaces the one before', /const page = payload\.entries \|\| \[\]/.test(source) && /entries: page,/.test(source) && !/\[\.\.\.current\.entries, \.\.\.page\]/.test(source))
 
 // A failed call is the one you came looking for: filter for it and tint the
 // whole row. Slow calls colour their duration without hiding the other facts.

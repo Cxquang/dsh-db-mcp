@@ -588,8 +588,12 @@
         background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 7%, var(--dsw-alias-bg-base));
         color: var(--dsw-alias-state-error-primary);
       }
-      .dbmcp-audit-more {
-        align-self: center;
+      .dbmcp-audit-pager {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 6px 8px;
         margin: 2px 0 4px;
       }
       .dbmcp-schema-wrap {

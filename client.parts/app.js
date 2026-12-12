@@ -3942,8 +3942,10 @@ function groupTables(tables) {
          object so a request is built from one place and `auditParams` stays
          pure. The answer is kept beside them. */
       const [auditQuery, setAuditQuery] = React.useState({ query: '', outcome: '', client: '' })
-      /* `entries` is the page(s) on screen; `total` is every line in the file and
-         `matched` is what the filters admit. `error` is a read failure from the
+      /* `entries` is the page on screen; `total` is every line in the file and
+         `matched` is what the filters admit. `offset` is where this page starts
+         in the filtered log and `limit` is how many lines a page holds — the
+         card draws its counter from the two. `error` is a read failure from the
          host — without it an unreadable log looks exactly like an empty one.
          `segments` is every file the answer actually read, oldest first, and
          `segmentsTruncated` is the read cap saying it stopped short. `rotated` is
@@ -3951,7 +3953,7 @@ function groupTables(tables) {
          it. */
       const [audit, setAudit] = React.useState({
         entries: [], total: 0, matched: 0, clients: [], file: null, error: null, rotated: null,
-        segments: [], segmentsTruncated: false,
+        segments: [], segmentsTruncated: false, offset: 0, limit: AUDIT_PAGE,
       })
       const [auditLoaded, setAuditLoaded] = React.useState(false)
       const [auditBusy, setAuditBusy] = React.useState(false)
@@ -4229,14 +4231,15 @@ function groupTables(tables) {
       const [scenePreviewError, setScenePreviewError] = React.useState(null)
       const [sceneZeroAck, setSceneZeroAck] = React.useState(false)
 
-      /* Every /audit answer — first load, load more, refresh — goes through
-         one mapper so a read error and the rotated-file hint survive all three.
-         `append` is what tells "load more" apart from a fresh first page. */
-      const applyAuditPayload = React.useCallback((payload, append = false) => {
-        setAudit((current) => {
+      /* Every /audit answer — first load, a page step, a filter change, refresh —
+         goes through one mapper so a read error and the rotated-file hint survive
+         all of them. A page replaces the page before it: the pager moves a window
+         over the file rather than growing a list nobody can leave. */
+      const applyAuditPayload = React.useCallback((payload) => {
+        setAudit(() => {
           const page = payload.entries || []
           return {
-            entries: append ? [...current.entries, ...page] : page,
+            entries: page,
             total: payload.total || 0,
             matched: payload.matched || 0,
             clients: payload.clients || [],
@@ -4245,6 +4248,8 @@ function groupTables(tables) {
             rotated: payload.rotated || null,
             segments: payload.segments || [],
             segmentsTruncated: payload.segmentsTruncated === true,
+            offset: payload.offset === undefined ? 0 : Math.max(0, Math.floor(Number(payload.offset) || 0)),
+            limit: Math.max(1, Math.floor(Number(payload.limit) || AUDIT_PAGE)),
           }
         })
         setAuditLoaded(true)
@@ -4304,14 +4309,14 @@ function groupTables(tables) {
       const auditSeq = React.useRef(0)
       const auditQueryRef = React.useRef({ query: '', outcome: '', client: '' })
 
-      const loadAudit = React.useCallback(async (patch = {}, append = false) => {
+      const loadAudit = React.useCallback(async (patch = {}) => {
         /* No "already busy, drop it" guard here. A dropped search request can
            never be re-issued by anything else — the box would sit showing a
            term that was never searched — so the newest request always runs and
            the ticket below decides which answer survives. */
         const next = { ...auditQueryRef.current, ...patch }
-        const offset = typeof next.offset === 'number' ? next.offset : 0
-        const limit = append ? AUDIT_PAGE : Math.min(200, Math.max(AUDIT_PAGE, next.limit || AUDIT_PAGE))
+        const offset = typeof next.offset === 'number' ? Math.max(0, Math.floor(next.offset)) : 0
+        const limit = AUDIT_PAGE
         const ticket = auditSeq.current + 1
         auditSeq.current = ticket
         setAuditBusy(true)
@@ -4322,7 +4327,7 @@ function groupTables(tables) {
           if (ticket !== auditSeq.current) return
           auditQueryRef.current = { query: next.query, outcome: next.outcome, client: next.client }
           setAuditQuery(auditQueryRef.current)
-          applyAuditPayload(payload, append)
+          applyAuditPayload(payload)
         } catch (error) {
           if (ticket !== auditSeq.current) return
           /* A transport failure is still a failure: show it instead of an
@@ -4352,18 +4357,29 @@ function groupTables(tables) {
         return () => clearTimeout(handle)
       }, [auditSearch, auditQuery.query, auditLoaded, loadAudit])
 
-      /* The next slice is asked for by offset: the Host filters and pages the
-         whole file, so "load more" reaches entries the newest page never held. */
-      const auditMore = React.useCallback(() => {
-        void loadAudit({ offset: audit.entries.length }, true)
-      }, [audit.entries.length, loadAudit])
+      /* One screenful per page. The Host filters and pages the whole file, so a
+         step moves the window by offset instead of growing the list; the counter
+         below tells the reader where the window sits. */
+      const auditPages = Math.max(1, Math.ceil(audit.matched / AUDIT_PAGE))
+      const auditPage = Math.min(auditPages, Math.floor(audit.offset / AUDIT_PAGE) + 1)
+      const auditHasPrev = audit.offset > 0
+      const auditHasNext = audit.offset + AUDIT_PAGE < audit.matched
 
-      /* Re-read the log in place. Keep every entry the reader has already
-         revealed with "load more" — a refresh that snapped back to the first
-         page would look like the older lines had vanished. */
+      const auditPrev = React.useCallback(() => {
+        void loadAudit({ offset: Math.max(0, audit.offset - AUDIT_PAGE) })
+      }, [audit.offset, loadAudit])
+
+      const auditNext = React.useCallback(() => {
+        void loadAudit({ offset: audit.offset + AUDIT_PAGE })
+      }, [audit.offset, loadAudit])
+
+      /* Re-read the page on screen. Rotated segments are deleted by the retention
+         setting between two reads, which shortens the log: snapping to the last
+         page that still exists beats landing on an empty one. */
       const refreshAudit = React.useCallback(() => {
-        void loadAudit({ offset: 0, limit: Math.min(200, Math.max(AUDIT_PAGE, audit.entries.length)) })
-      }, [audit.entries.length, loadAudit])
+        const lastStart = Math.max(0, Math.floor((Math.max(1, audit.matched) - 1) / AUDIT_PAGE) * AUDIT_PAGE)
+        void loadAudit({ offset: Math.min(audit.offset, lastStart) })
+      }, [audit.matched, audit.offset, loadAudit])
 
       const data = state.data
       const apiOk = state.status === 'ready' && data && data.ok === true
@@ -11495,19 +11511,34 @@ function groupTables(tables) {
                             entry.error ? h('code', { className: 'dbmcp-audit-sql is-error' }, entry.error) : null,
                           ),
                         ),
-                  audit.entries.length < audit.matched
+                  audit.matched > 0
                     ? h(
-                        'button',
-                        {
-                          type: 'button',
-                          className: 'dbmcp-btn is-small dbmcp-audit-more',
-                          disabled: auditBusy,
-                          onClick: auditMore,
-                        },
-                        auditBusy ? t('audit.loadingMore') : t('audit.loadMore'),
+                        'div',
+                        { className: 'dbmcp-audit-pager' },
+                        h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'dbmcp-btn is-small dbmcp-audit-prev',
+                            disabled: auditBusy || !auditHasPrev,
+                            onClick: auditPrev,
+                          },
+                          t('audit.prevPage'),
+                        ),
+                        h('span', { className: 'dbmcp-hint dbmcp-audit-page' }, fmt(t('audit.page'), { page: auditPage, pages: auditPages })),
+                        h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'dbmcp-btn is-small dbmcp-audit-next',
+                            disabled: auditBusy || !auditHasNext,
+                            onClick: auditNext,
+                          },
+                          t('audit.nextPage'),
+                        ),
                       )
                     : null,
-                  h('p', { className: 'dbmcp-hint' }, t('audit.showing').replace('{shown}', String(audit.entries.length)).replace('{matched}', String(audit.matched))),
+                  h('p', { className: 'dbmcp-hint' }, fmt(t('audit.pageHint'), { matched: audit.matched, per: AUDIT_PAGE })),
                   h('p', { className: 'dbmcp-hint' }, t('audit.hint')),
                   h('p', { className: 'dbmcp-hint' }, t('audit.tz').replace('{zone}', zoneLabel())),
                   audit.file ? h('p', { className: 'dbmcp-hint' }, `${t('audit.file')}: ${audit.file}`) : null,
