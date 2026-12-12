@@ -647,19 +647,27 @@
         gap: 6px 12px;
         margin: 4px 0 6px;
       }
+      /* The count takes the room it needs and the two controls sit right of it,
+         which is the order a reader looks for them in. */
+      .dbmcp-audit-summary {
+        flex: 1 1 auto;
+        min-width: 0;
+      }
       .dbmcp-audit-pagesize-label {
         display: flex;
         align-items: center;
         gap: 6px;
+        white-space: nowrap;
       }
-      /* The panel's select is full width by default; here it sits in a row. */
-      .dbmcp-audit-pagesize {
+      /* The panel's select and input are full width by default; here they sit
+         in a row, so both are scoped to out-specify that base rule. */
+      .dbmcp-audit-page-controls .dbmcp-audit-pagesize {
         width: auto;
         min-width: 76px;
         padding: 4px 6px;
         font-size: 12px;
       }
-      .dbmcp-audit-jump {
+      .dbmcp-audit-page-controls .dbmcp-audit-jump {
         width: 72px;
         padding: 4px 6px;
         font-size: 12px;
