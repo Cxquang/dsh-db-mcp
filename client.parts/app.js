@@ -3945,10 +3945,13 @@ function groupTables(tables) {
       /* `entries` is the page(s) on screen; `total` is every line in the file and
          `matched` is what the filters admit. `error` is a read failure from the
          host — without it an unreadable log looks exactly like an empty one.
-         `rotated` is the older file kept when the live file outgrew its cap: the
-         panel only reads the live file, so it has to say a tail lives elsewhere. */
+         `segments` is every file the answer actually read, oldest first, and
+         `segmentsTruncated` is the read cap saying it stopped short. `rotated` is
+         only the newest rotation's name now, kept so the card can still point at
+         it. */
       const [audit, setAudit] = React.useState({
         entries: [], total: 0, matched: 0, clients: [], file: null, error: null, rotated: null,
+        segments: [], segmentsTruncated: false,
       })
       const [auditLoaded, setAuditLoaded] = React.useState(false)
       const [auditBusy, setAuditBusy] = React.useState(false)
@@ -4240,6 +4243,8 @@ function groupTables(tables) {
             file: payload.file || null,
             error: payload.error || null,
             rotated: payload.rotated || null,
+            segments: payload.segments || [],
+            segmentsTruncated: payload.segmentsTruncated === true,
           }
         })
         setAuditLoaded(true)
@@ -6097,6 +6102,36 @@ function groupTables(tables) {
 
       /** Drafted value of the long-text policy while the select is open. */
       const [textPolicyDraft, setTextPolicyDraft] = React.useState(undefined)
+
+      /** Drafted retention count while its number box is being typed into. */
+      const [retentionDraft, setRetentionDraft] = React.useState(undefined)
+
+      /** The stored count of rotated segments to keep; 0 means "keep everything".
+          `settings` is the same object the allow-write switch reads, filled by
+          `load()`. */
+      const retentionSegments = () =>
+        Number.isInteger(settings && settings.auditRetentionSegments) ? settings.auditRetentionSegments : 0
+
+      /** Save the retention count; the server clamps it to 0…200. */
+      const commitRetentionSegments = async () => {
+        const next = Number(retentionDraft)
+        // `Number('')` is 0, so an emptied box must be refused rather than
+        // silently read as "keep everything".
+        if (retentionDraft === undefined || String(retentionDraft).trim() === '' || !Number.isInteger(next) || next < 0 || next > 200) {
+          setRetentionDraft(undefined)
+          return
+        }
+        if (next === retentionSegments()) return
+        try {
+          await apiPost('/settings', { auditRetentionSegments: next })
+          setRetentionDraft(undefined)
+          setNotice({ message: t('audit.retentionSaved'), isError: false })
+          await load()
+        } catch (error) {
+          setRetentionDraft(undefined)
+          setNotice({ message: String((error && error.message) || error), isError: true })
+        }
+      }
 
       /** Save the chosen long-text policy; the server clamps invalid values. */
       const commitTextPolicy = async () => {
@@ -7989,6 +8024,44 @@ function groupTables(tables) {
                 ),
               ),
               h('p', { className: 'dbmcp-render-hint' }, t('render.timeoutHint')),
+            ),
+            /* How much audit history stays on disk. The log is a file, so the
+               only way to keep a year of it is to keep every segment; a count is
+               the one control that makes "discard old calls" a decision rather
+               than a silent cap. */
+            h(
+              'div',
+              { className: 'dbmcp-render-field' },
+              h(
+                'label',
+                { className: 'dbmcp-render-head' },
+                h('span', { className: 'dbmcp-render-label' }, t('audit.retention')),
+                h(
+                  'span',
+                  { className: 'dbmcp-render-input' },
+                  h('input', {
+                    type: 'number',
+                    className: 'dbmcp-input dbmcp-limit',
+                    min: 0,
+                    max: 200,
+                    step: 1,
+                    value: retentionDraft !== undefined ? retentionDraft : retentionSegments(),
+                    'aria-label': t('audit.retention'),
+                    disabled: busy,
+                    onClick: (event) => event.stopPropagation(),
+                    onChange: (event) => setRetentionDraft(event.target.value),
+                    onBlur: () => commitRetentionSegments(),
+                    onKeyDown: (event) => {
+                      if (event.key === 'Enter') event.target.blur()
+                    },
+                  }),
+                ),
+              ),
+              h(
+                'p',
+                { className: 'dbmcp-render-hint' },
+                retentionSegments() === 0 ? t('audit.retentionForever') : t('audit.retentionHint'),
+              ),
             ),
           ),
         )
@@ -11359,6 +11432,12 @@ function groupTables(tables) {
                       { className: 'dbmcp-hint is-warn' },
                       `${t('audit.rotated')}: ${audit.rotated}`,
                     )
+                  : null,
+                audit.segments.length > 1
+                  ? h('p', { className: 'dbmcp-hint' }, fmt(t('audit.segments'), { n: audit.segments.length }))
+                  : null,
+                audit.segmentsTruncated
+                  ? h('p', { className: 'dbmcp-hint is-warn' }, t('audit.truncated'))
                   : null,
                 h(
                   'div',

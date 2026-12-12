@@ -1296,6 +1296,13 @@ check('audit refresh: the button reports the busy state', /disabled: auditBusy,\
 // to make older calls vanish with no trace. Both now have their own line in the
 // card, and the audit file is read only when its tab is opened.
 check('audit errors: the payload error and rotated file survive into the card', /error: payload\.error \|\| null/.test(source) && /rotated: payload\.rotated \|\| null/.test(source) && /audit\.error/.test(source) && /audit\.rotated/.test(source))
+
+// Reading every segment means the card can say how much history it searched,
+// and must say when the read hit its cap instead of quietly showing less.
+check('audit history: the card counts the segments it searched', /audit\.segments\.length/.test(source) && /fmt\(t\('audit\.segments'\)/.test(source))
+check('audit history: a truncated read is reported, not hidden', /audit\.segmentsTruncated/.test(source) && /audit\.truncated/.test(source))
+check('audit history: the state starts with the new fields, so the first render can read them', /segments: \[\], segmentsTruncated: false/.test(source))
+check('audit retention: the setting is on the panel, not only in JSON', /auditRetentionSegments/.test(source) && /audit\.retention/.test(source))
 check('audit errors: a failed request is shown, not swallowed', /setAudit\(\(current\) => \(\{ \.\.\.current, error:/.test(source))
 // The audit log is read only when its tab is opened, so the /health callback
 // that runs on every page load must not touch the audit route at all. The body
