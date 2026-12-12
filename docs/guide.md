@@ -107,8 +107,8 @@ tabs:
 | Import from DBeaver | scan, tick, import |
 | Connect | the HTTP endpoint and the outside agents it can be written into |
 | Runtime | Host facts, tool count, venv and driver versions, a button that opens the docs folder, and *Stalled connects* — connection attempts the server stopped waiting for (running / cumulative) |
-| Tools | every tool the Python server publishes, grouped by what it answers, each group with its own switch and a fold arrow (and **Fold all** / **Unfold all** in the card's title row), plus a Context optimisation card (row defaults, long-text setting, statement time limit) |
-| Audit log | the whole tool-call log, converted to your time zone: a **search box** matching any text a call left behind (tool, caller, source, table, statement, error — case-insensitive, and `%` / `_` are literal), outcome (all / failed / ok) and client filters that apply to the whole file rather than the page on screen, a failed row drawn in red, a call slower than 500 ms flagged and one over a second flagged harder, **Load more** paging through every match with a "showing N of M" count, and a note when the log has rotated or cannot be read |
+| Tools | every tool the Python server publishes, grouped by what it answers, each group with its own switch and a fold arrow (and **Fold all** / **Unfold all** in the card's title row), plus a Context optimisation card (row defaults, long-text setting, statement time limit), and a Catalog and connection limits card (one-table and whole-run refresh budgets, the connection deadline and the retry pause — the last two apply to every tool) |
+| Audit log | the whole tool-call log, converted to your time zone: a **search box** matching any text a call left behind (tool, caller, source, table, statement, error — case-insensitive, and `%` / `_` are literal), outcome (all / failed / ok) and client filters that apply to the whole file rather than the page on screen, a failed row drawn in red, a call slower than 500 ms flagged and one over a second flagged harder, **Previous** / **Next** paging through every match with a "page X of Y" counter and the matched total, and a note when the log has rotated or cannot be read |
 | Relations | the join graph: import the declared keys, mine the audited statements, add a join by hand, confirm, reject or withdraw one |
 | Scenes | named sets of tables, so one trace stays inside the tables you care about: members, the joins among them, and the members nothing reaches |
 | Trace | follow one business key along the joins you trust, step by step, and approve a whole-table scan before it runs |
@@ -502,7 +502,7 @@ a different thing: see [Sharing data sources](#sharing-data-sources).
   tables it never got to (timed out or failed) — a table it never reached is
   *unknown*, so the preview says "not checked" instead of calling the join
   missing. A refresh gives up after 5 seconds on one table and 60 seconds on the
-  whole run; both numbers are editable just below (they are saved to
+  whole run; both numbers are editable on the Tools page (they are saved to
   `settings.json`, so they survive a restart). It also reports how long the reads
   took — p50, p95 and the slowest table — which is what you look at the first
   time you point it at a real database instead of guessing. The cache is also

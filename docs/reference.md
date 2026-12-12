@@ -1106,7 +1106,8 @@ its current size. All of the bundle logic lives in `server/bundle.py`:
   selection from every rank. The Share page shows all three counts and the schema
   that was read.
   A refresh is bounded twice: one table may take 5 seconds and the whole run 60
-  seconds by default, both editable on the Share page (they live in
+  seconds by default, both editable on the Tools page, in the card they share with
+  the connection deadline and the retry pause (they live in
   `settings.json` under `catalog`, bounded to 500–60000 ms per table and
   1000–600000 ms per run). Those five numbers and their defaults are stated once,
   in `server/catalog-limits.json` — the per-table limit, the run budget, the connect

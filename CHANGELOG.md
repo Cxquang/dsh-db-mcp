@@ -45,6 +45,20 @@ report of each version in more detail.
   past that, at the next rotation and immediately on save; the live file is never deleted, and
   the count is the promise — not a number of days, which no file mtime can honestly measure.
 
+### Changed
+- **The audit tab pages instead of growing a list.** Every answer used to be appended under the
+  one before it, so a long log turned into a scroll you could not leave and the card never said
+  where you were. It now asks the Host for one page at a time — the route already took `offset`
+  and `limit` — and draws **Previous** / **Next** with a "page X of Y" counter. A page replaces
+  the page before it, a refresh re-reads the page on screen (snapping back to the last one that
+  still exists if retention shortened the log), and no pager is drawn when nothing matches.
+- **The connection deadline and the retry pause moved to the Tools page.** Both apply to every
+  tool, not just a directory refresh, but they lived on Share under a "Catalog refresh limits"
+  heading. The card is "Catalog and connection limits" now and sits on Tools beside the other
+  settings that apply to every call. A save is announced on the panel's own notice line, which
+  is drawn on every tab, instead of the Share page's banner — a reader who moved the card but
+  not the notice would have watched every save happen in silence.
+
 ### Fixed
 - **The tools card's grouping is now covered by `npm test`.** `dev/tool-groups.test.mjs`
   existed and passed, but no npm script ran it — so a tool the server grew without a
