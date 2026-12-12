@@ -22,6 +22,14 @@ report of each version in more detail.
 ## [Unreleased]
 
 ### Added
+- **The audit log's pager is the numbered one.** Previous/Next over a "page X of
+  Y" counter was a strip you had to walk: reaching call 700 meant fifty clicks.
+  The card now draws the first and last page, one page either side of the one on
+  screen, and a `…` that jumps five — and it gained a rows-per-page selector
+  (12 / 25 / 50 / 100) and a go-to-page box. The matched count and the log total
+  now share one line with the page position, so "no matches" and "page 40 of 40"
+  can no longer be confused. `GET /audit` already took `limit`; the panel only
+  ever sent 12.
 - **The audit tab pages and searches the whole log.** It used to load the newest 12
   lines and filter them in the browser, so anything older than the 200-line window
   could not be reached at all — and a caller from an older page disappeared from the
