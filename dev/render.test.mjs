@@ -2441,6 +2441,22 @@ check('audit request: a query is url-encoded and carried', full === 'limit=12&of
 const spaced = auditParams({ query: 'select 1 from "t"', outcome: '', client: '' }, 0, 12)
 check('audit request: the query survives encoding', spaced.includes('query=select+1+from+%22t%22') || spaced.includes('query=select%201%20from%20%22t%22'), spaced)
 
+// The pager numbers its pages the way every list with more than a handful does:
+// first and last always drawn, one page either side of the one you are on, and
+// an ellipsis for anything further. A gap of exactly one page is drawn as that
+// page instead — an ellipsis whose only job is to hide one number costs a click
+// to learn nothing.
+const { auditPageItems } = mod.__test
+const itemShape = (items) => items.map((item) => (item.kind === 'page' ? String(item.page) : item.direction === -1 ? '…<' : '…>')).join(' ')
+check('audit pager list: a single page is one button', itemShape(auditPageItems(1, 1)) === '1', itemShape(auditPageItems(1, 1)))
+check('audit pager list: seven pages all fit, so none is folded', itemShape(auditPageItems(4, 7)) === '1 2 3 4 5 6 7', itemShape(auditPageItems(4, 7)))
+check('audit pager list: eight pages fold the far end away', itemShape(auditPageItems(1, 8)) === '1 2 …> 8', itemShape(auditPageItems(1, 8)))
+check('audit pager list: the middle keeps one page either side', itemShape(auditPageItems(6, 68)) === '1 …< 5 6 7 …> 68', itemShape(auditPageItems(6, 68)))
+check('audit pager list: the first page draws its own neighbours', itemShape(auditPageItems(1, 68)) === '1 2 …> 68', itemShape(auditPageItems(1, 68)))
+check('audit pager list: the last page draws its own neighbours', itemShape(auditPageItems(68, 68)) === '1 …< 67 68', itemShape(auditPageItems(68, 68)))
+check('audit pager list: a one-page gap is shown, not folded', itemShape(auditPageItems(4, 20)) === '1 2 3 4 5 …> 20', itemShape(auditPageItems(4, 20)))
+check('audit pager list: every drawable item is unique', auditPageItems(6, 68).filter((i) => i.kind === 'page').length === new Set(auditPageItems(6, 68).filter((i) => i.kind === 'page').map((i) => i.page)).size)
+
 // The list strip classifies rows by their last stored probe, so the classifier
 // has to treat "never probed" and "probe ok" very differently from a failure.
 const { kindBadge, probeFailed, sourceMatches, probeReport, reportTarget } = mod.__test

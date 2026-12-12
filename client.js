@@ -7291,6 +7291,36 @@ window.__ModuleLoader__.load({
       return params.toString()
     }
 
+    /* The numbered strip a reader expects on any list longer than a handful of
+       pages: the first and last page always, one page either side of the one on
+       screen, and an ellipsis for the rest. A single missing page is drawn as
+       that page, because an ellipsis that hides exactly one number turns one
+       click into two and teaches nothing. `direction` rides on the gap so the
+       markup can jump without re-deriving which side of the window it sits on. */
+    function auditPageItems(page, pages) {
+      const shown = []
+      const push = (n) => shown.push({ kind: 'page', page: n })
+      if (pages <= 1) {
+        push(1)
+        return shown
+      }
+      // Seven or fewer pages need no folding: the whole range fits in one row.
+      if (pages <= 7) {
+        for (let n = 1; n <= pages; n += 1) push(n)
+        return shown
+      }
+      const start = Math.max(2, page - 1)
+      const end = Math.min(pages - 1, page + 1)
+      push(1)
+      if (start > 3) shown.push({ kind: 'gap', direction: -1 })
+      else for (let n = 2; n < start; n += 1) push(n)
+      for (let n = start; n <= end; n += 1) push(n)
+      if (end < pages - 2) shown.push({ kind: 'gap', direction: 1 })
+      else for (let n = end + 1; n < pages; n += 1) push(n)
+      push(pages)
+      return shown
+    }
+
     function pythonLabel(t, python) {
       if (!python) return '-'
       if (python.ok) return `${python.command} ${python.version}`
@@ -17109,6 +17139,7 @@ function groupTables(tables) {
         localClock,
         localStamp,
         auditParams,
+        auditPageItems,
         TextInput,
         Switch,
         /* The accident guard around a write widening: the only thing between a
