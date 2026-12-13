@@ -1301,13 +1301,11 @@ check('audit refresh: the button reports the busy state', /disabled: auditBusy,\
 // The strip is the numbered one a reader already knows: a page number is a
 // button, the page on screen is a filled label that cannot be clicked, an
 // ellipsis jumps five pages, and the two ends stop rather than wrap.
-check('audit pager: every page number is a button, the current one is not', /className: 'dbmcp-audit-page-btn'/.test(source) && /'aria-current': 'page'/.test(source) && /className: 'dbmcp-audit-page-btn is-current'/.test(source) && /onClick: \(\) => auditGo\(item\.page\)/.test(source))
-check('audit pager: an ellipsis jumps five pages, both ways', /const auditJumpGap = React\.useCallback/.test(source) && /auditGo\(auditPage \+ \(Number\(direction\) \|\| 1\) \* 5\)/.test(source) && /onClick: \(\) => auditJumpGap\(item\.direction\)/.test(source))
 check('audit pager: the strip is drawn from the page list', /auditPageItems\(auditPage, auditPages\)\.map\(/.test(source))
-check('audit pager: the buttons report the busy state', /disabled: auditBusy \|\| !auditHasPrev/.test(source) && /disabled: auditBusy \|\| !auditHasNext/.test(source))
-check('audit pager: an empty log draws no pager', /audit\.matched > 0\s*\n\s*\? h\(\s*\n\s*'div',\s*\n\s*\{ className: 'dbmcp-audit-pager'/.test(source))
+check('audit pager: an empty log draws no pager', /audit\.matched > 0[\s\S]{0,40}?h\(AuditPager, \{/.test(source))
 check('audit pager: the size selector sends the first page', /onChange: \(event\) => \{ void loadAudit\(\{ limit: Number\(event\.target\.value\), offset: 0 \}\) \}/.test(source))
 check('audit pager: the jump box clamps and ignores an empty one', /const commitAuditJump = /.test(source) && /if \(!raw\) return/.test(source) && /auditGo\(target\)/.test(source))
+check('audit pager: an ellipsis jumps five pages, both ways', /const auditJumpGap = React\.useCallback/.test(source) && /auditGo\(auditPage \+ \(Number\(direction\) \|\| 1\) \* 5\)/.test(source))
 
 // A chosen page size has to outlive the request that is still in flight. The
 // size was once recorded only when its answer came back, so picking 50 and then
@@ -2478,6 +2476,121 @@ check('audit pager list: the first page draws its own neighbours', itemShape(aud
 check('audit pager list: the last page draws its own neighbours', itemShape(auditPageItems(68, 68)) === '1 …< 67 68', itemShape(auditPageItems(68, 68)))
 check('audit pager list: a one-page gap is shown, not folded', itemShape(auditPageItems(4, 20)) === '1 2 3 4 5 …> 20', itemShape(auditPageItems(4, 20)))
 check('audit pager list: every drawable item is unique', auditPageItems(6, 68).filter((i) => i.kind === 'page').length === new Set(auditPageItems(6, 68).filter((i) => i.kind === 'page').map((i) => i.page)).size)
+
+// Every visible page number, every ellipsis, and both arrows are pressed here
+// and what they ask for is recorded. Matching the markup could not tell a
+// "previous" wired to the forward step from a correct one — both say
+// `onClick: auditPrev` if the callbacks themselves are swapped — so the strip
+// is rendered and its buttons are actually pressed.
+const { AuditPager } = mod.__test
+const pagerShape = (items) => itemShape(items)
+function pressPager(state) {
+  const calls = []
+  const tree = AuditPager({
+    t: (key) => key,
+    auditPage: state.page,
+    auditPages: state.pages,
+    auditBusy: state.busy === true,
+    auditHasPrev: state.page > 1,
+    auditHasNext: state.page < state.pages,
+    auditPrev: () => calls.push({ kind: 'prev' }),
+    auditNext: () => calls.push({ kind: 'next' }),
+    auditGo: (page) => calls.push({ kind: 'go', page }),
+    auditJumpGap: (direction) => calls.push({ kind: 'gap', direction }),
+  })
+  const buttons = collect(tree, (node) => node.type === 'button')
+  const label = (node) => texts(node).join('')
+  const byClass = (cls) => buttons.find((node) => String((node.props || {}).className || '').split(' ').includes(cls))
+  const press = (node) => {
+    calls.length = 0
+    node.props.onClick()
+    return calls.slice()
+  }
+  return { tree, buttons, label, byClass, press }
+}
+
+{
+  const middle = pressPager({ page: 34, pages: 67 })
+  const prev = middle.byClass('dbmcp-audit-prev')
+  const next = middle.byClass('dbmcp-audit-next')
+  check('pager driven: both arrows are drawn', Boolean(prev && next))
+  check('pager driven: the back arrow asks for the previous page', JSON.stringify(middle.press(prev)) === '[{"kind":"prev"}]', JSON.stringify(middle.press(prev)))
+  check('pager driven: the forward arrow asks for the next page', JSON.stringify(middle.press(next)) === '[{"kind":"next"}]', JSON.stringify(middle.press(next)))
+  check('pager driven: neither arrow is disabled mid-list', prev.props.disabled !== true && next.props.disabled !== true)
+
+  /* A page number is a button that names itself in the call it makes; the page
+     on screen is not a button at all, so pressing it is impossible. */
+  const numbers = middle.buttons.filter((node) => String(node.props.className) === 'dbmcp-audit-page-btn')
+  check('pager driven: the other pages are buttons', numbers.length > 0)
+  for (const node of numbers) {
+    const wanted = Number(middle.label(node))
+    const calls = middle.press(node)
+    check(`pager driven: page ${wanted} asks for page ${wanted}`, calls.length === 1 && calls[0].kind === 'go' && calls[0].page === wanted, JSON.stringify(calls))
+  }
+  const current = collect(middle.tree, (node) => node.type === 'span' && String((node.props || {}).className || '').includes('is-current'))
+  check('pager driven: the page on screen is a label, not a button', current.length === 1 && middle.label(current[0]) === '34')
+  check('pager driven: the label is marked for a screen reader', current.length === 1 && current[0].props['aria-current'] === 'page')
+  /* A label that answers a click is a button wearing a label's clothes: it
+     would reload the page the reader is already looking at. */
+  check('pager driven: pressing the current page does nothing', current.length === 1 && typeof current[0].props.onClick !== 'function')
+
+  /* The two ellipses do opposite things. Sending both the same direction is the
+     bug this pair exists to catch; a shared spoken label is the second half. */
+  const gaps = middle.buttons.filter((node) => String(node.props.className).includes('is-gap'))
+  check('pager driven: a middle page draws both ellipses', gaps.length === 2)
+  const backGap = gaps.find((node) => middle.press(node)[0].direction === -1)
+  const forwardGap = gaps.find((node) => middle.press(node)[0].direction === 1)
+  check('pager driven: one ellipse steps back, the other steps forward', Boolean(backGap && forwardGap))
+  check('pager driven: the ellipses do not share a spoken label', Boolean(backGap && forwardGap) && backGap.props['aria-label'] !== forwardGap.props['aria-label'])
+  check('pager driven: the spoken labels are the two gap hints', backGap?.props['aria-label'] === 'audit.gapHintBack' && forwardGap?.props['aria-label'] === 'audit.gapHint', `${backGap?.props['aria-label']} / ${forwardGap?.props['aria-label']}`)
+
+  /* Both ends stop rather than wrap. */
+  const first = pressPager({ page: 1, pages: 67 })
+  check('pager driven: the first page disables the back arrow', first.byClass('dbmcp-audit-prev').props.disabled === true)
+  check('pager driven: the first page still allows the forward arrow', first.byClass('dbmcp-audit-next').props.disabled !== true)
+  const last = pressPager({ page: 67, pages: 67 })
+  check('pager driven: the last page disables the forward arrow', last.byClass('dbmcp-audit-next').props.disabled === true)
+  check('pager driven: the last page still allows the back arrow', last.byClass('dbmcp-audit-prev').props.disabled !== true)
+
+  /* While a page is out, every way of moving is refused, so a double click
+     cannot queue two reads whose answers would race each other. */
+  const busy = pressPager({ page: 34, pages: 67, busy: true })
+  const busyButtons = busy.buttons
+  check('pager driven: a busy strip refuses every button', busyButtons.length > 0 && busyButtons.every((node) => node.props.disabled === true), String(busyButtons.filter((n) => n.props.disabled !== true).length))
+}
+
+// The folding rule across every page count that can fold, not just the seven
+// hand-picked ones: first and last always drawn, the page on screen and one
+// either side always drawn, and no page number ever appears twice.
+for (let pages = 2; pages <= 12; pages += 1) {
+  const shapes = []
+  const problems = []
+  for (let page = 1; page <= pages; page += 1) {
+    const items = auditPageItems(page, pages)
+    const numbers = items.filter((item) => item.kind === 'page').map((item) => item.page)
+    const where = `${page}/${pages}`
+    shapes.push(`${where}: ${itemShape(items)}`)
+    if (!numbers.includes(1) || !numbers.includes(pages)) problems.push(`${where}: ends missing`)
+    if (!numbers.includes(page)) problems.push(`${where}: current page missing`)
+    if (numbers.length !== new Set(numbers).size) problems.push(`${where}: repeated number`)
+    if (!numbers.every((n, i) => i === 0 || n > numbers[i - 1])) problems.push(`${where}: out of order`)
+    /* An ellipsis must stand for at least two pages: one that hides exactly one
+       number turns one click into two and teaches nothing. */
+    items.forEach((item, i) => {
+      if (item.kind !== 'gap') return
+      const before = items.slice(0, i).filter((x) => x.kind === 'page').map((x) => x.page)
+      const after = items.slice(i + 1).filter((x) => x.kind === 'page').map((x) => x.page)
+      const left = before.length ? before[before.length - 1] : 0
+      const right = after.length ? after[0] : pages + 1
+      if (right - left - 1 < 2) problems.push(`${where}: ellipsis hides one page`)
+      /* A direction is what the button will do, so it has to agree with where
+         the gap sits: a back gap left of the page on screen, a forward one right. */
+      const agrees = item.direction === -1 ? before.every((n) => n < page) : after.every((n) => n > page)
+      if (!agrees) problems.push(`${where}: ellipsis points the wrong way`)
+    })
+  }
+  check(`pager fold ${pages} pages: every page keeps ends, an ordered current page and a truthful ellipsis`, problems.length === 0, problems.join('; ') || shapes.join(' | '))
+}
 
 // The list strip classifies rows by their last stored probe, so the classifier
 // has to treat "never probed" and "probe ok" very differently from a failure.

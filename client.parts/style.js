@@ -600,6 +600,17 @@
         font-size: 15px;
         line-height: 1;
       }
+      /* The two arrows share the number boxes' height, so the strip is one band
+         and does not jump when a number becomes a two-digit one. */
+      .dbmcp-audit-pager .dbmcp-audit-prev,
+      .dbmcp-audit-pager .dbmcp-audit-next {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        box-sizing: border-box;
+        height: 28px;
+        padding: 0 10px;
+      }
       .dbmcp-audit-pages {
         display: flex;
         flex-wrap: wrap;
@@ -608,8 +619,7 @@
       }
       /* A fixed box per number, so the row does not shuffle sideways as the
          reader walks from page 9 to page 10. */
-      .dbmcp-audit-page-btn {
-        box-sizing: border-box;
+      .dbmcp-audit-page-btn {        box-sizing: border-box;
         min-width: 30px;
         height: 28px;
         padding: 0 7px;

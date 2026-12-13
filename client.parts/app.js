@@ -1924,6 +1924,84 @@
       return shown
     }
 
+    /* The strip itself, as a component rather than a block inside the panel.
+       Two reasons it is its own thing: the panel keeps its state in a dozen
+       hooks, so nothing could drive the pager without standing up the whole
+       panel, and every pager bug worth catching is about which callback a
+       button was handed — a previous that steps forward, a gap that jumps the
+       wrong way. Given its state as props it can be rendered and pressed
+       directly. The props keep the names the panel's locals already had. */
+    function AuditPager(props) {
+      const { t, auditPage, auditPages, auditBusy, auditHasPrev, auditHasNext } = props
+      const { auditPrev, auditNext, auditGo, auditJumpGap } = props
+      return h(
+        'div',
+        { className: 'dbmcp-audit-pager', role: 'navigation', 'aria-label': t('audit.paging') },
+        h(
+          'button',
+          {
+            type: 'button',
+            className: 'dbmcp-btn is-small dbmcp-audit-prev',
+            disabled: auditBusy || !auditHasPrev,
+            onClick: auditPrev,
+          },
+          h('span', { className: 'dbmcp-audit-caret', 'aria-hidden': 'true' }, '‹'),
+          t('audit.prevPage'),
+        ),
+        h(
+          'div',
+          { className: 'dbmcp-audit-pages' },
+          auditPageItems(auditPage, auditPages).map((item, index) =>
+            item.kind === 'gap'
+              ? h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dbmcp-audit-page-btn is-gap',
+                    disabled: auditBusy,
+                    /* The two ellipses do opposite things, so they cannot
+                       share one spoken label. */
+                    title: item.direction < 0 ? t('audit.gapHintBack') : t('audit.gapHint'),
+                    'aria-label': item.direction < 0 ? t('audit.gapHintBack') : t('audit.gapHint'),
+                    key: `gap-${index}`,
+                    onClick: () => auditJumpGap(item.direction),
+                  },
+                  '…',
+                )
+              : item.page === auditPage
+                ? h(
+                    'span',
+                    { className: 'dbmcp-audit-page-btn is-current', 'aria-current': 'page', key: `page-${item.page}` },
+                    String(item.page),
+                  )
+                : h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'dbmcp-audit-page-btn',
+                      disabled: auditBusy,
+                      key: `page-${item.page}`,
+                      'aria-label': `${t('audit.jumpTo')} ${item.page}`,
+                      onClick: () => auditGo(item.page),
+                    },
+                    String(item.page),
+                  ),
+          ),
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            className: 'dbmcp-btn is-small dbmcp-audit-next',
+            disabled: auditBusy || !auditHasNext,
+            onClick: auditNext,
+          },
+          t('audit.nextPage'),
+          h('span', { className: 'dbmcp-audit-caret', 'aria-hidden': 'true' }, '›'),
+        ),
+      )
+    }
+
     function pythonLabel(t, python) {
       if (!python) return '-'
       if (python.ok) return `${python.command} ${python.version}`
@@ -11589,72 +11667,18 @@ function groupTables(tables) {
                           ),
                         ),
                   audit.matched > 0
-                    ? h(
-                        'div',
-                        { className: 'dbmcp-audit-pager', role: 'navigation', 'aria-label': t('audit.paging') },
-                        h(
-                          'button',
-                          {
-                            type: 'button',
-                            className: 'dbmcp-btn is-small dbmcp-audit-prev',
-                            disabled: auditBusy || !auditHasPrev,
-                            onClick: auditPrev,
-                          },
-                          h('span', { className: 'dbmcp-audit-caret', 'aria-hidden': 'true' }, '‹'),
-                          t('audit.prevPage'),
-                        ),
-                        h(
-                          'div',
-                          { className: 'dbmcp-audit-pages' },
-                          auditPageItems(auditPage, auditPages).map((item, index) =>
-                            item.kind === 'gap'
-                              ? h(
-                                  'button',
-                                  {
-                                    type: 'button',
-                                    className: 'dbmcp-audit-page-btn is-gap',
-                                    disabled: auditBusy,
-                                    /* The two ellipses do opposite things, so
-                                       they cannot share one spoken label. */
-                                    title: item.direction < 0 ? t('audit.gapHintBack') : t('audit.gapHint'),
-                                    'aria-label': item.direction < 0 ? t('audit.gapHintBack') : t('audit.gapHint'),
-                                    key: `gap-${index}`,
-                                    onClick: () => auditJumpGap(item.direction),
-                                  },
-                                  '…',
-                                )
-                              : item.page === auditPage
-                                ? h(
-                                    'span',
-                                    { className: 'dbmcp-audit-page-btn is-current', 'aria-current': 'page', key: `page-${item.page}` },
-                                    String(item.page),
-                                  )
-                                : h(
-                                    'button',
-                                    {
-                                      type: 'button',
-                                      className: 'dbmcp-audit-page-btn',
-                                      disabled: auditBusy,
-                                      key: `page-${item.page}`,
-                                      'aria-label': `${t('audit.jumpTo')} ${item.page}`,
-                                      onClick: () => auditGo(item.page),
-                                    },
-                                    String(item.page),
-                                  ),
-                          ),
-                        ),
-                        h(
-                          'button',
-                          {
-                            type: 'button',
-                            className: 'dbmcp-btn is-small dbmcp-audit-next',
-                            disabled: auditBusy || !auditHasNext,
-                            onClick: auditNext,
-                          },
-                          t('audit.nextPage'),
-                          h('span', { className: 'dbmcp-audit-caret', 'aria-hidden': 'true' }, '›'),
-                        ),
-                      )
+                    ? h(AuditPager, {
+                        t,
+                        auditPage,
+                        auditPages,
+                        auditBusy,
+                        auditHasPrev,
+                        auditHasNext,
+                        auditPrev,
+                        auditNext,
+                        auditGo,
+                        auditJumpGap,
+                      })
                     : null,
                   h(
                     'div',
@@ -11848,6 +11872,9 @@ function groupTables(tables) {
         SourceForm,
         SchemaView,
         ImportView,
+        /* The pager on its own, so a test can press its buttons instead of
+           matching the markup it happens to be written in. */
+        AuditPager,
         /* Where the reader left the schema tree, per source: pure enough to check
            without a browser, and the only thing that makes "next visit" true. */
         readSchemaOpen,

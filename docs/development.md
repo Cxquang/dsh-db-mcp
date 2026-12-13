@@ -81,6 +81,16 @@ edited to match `main` stops answering that. Nothing links them except this para
 on purpose: they are reference material for reading a past release, not an introduction
 to the current one.
 
+`docs/audit-pagination.drawio` is the same kind of record, one decision deep: it sets
+the pager the audit card was rebuilt to against the "Previous / Next only" strip it
+replaced, and states the four rules the three reference implementations (Ant Design,
+Carbon, GitHub) agree on — the current page is a filled label that cannot be clicked,
+the first and last page always show with one either side of the current one, a gap
+folds to `…` only when it hides two or more pages, and both ends stop rather than wrap.
+The implementation lives in `AuditPager` in `client.parts/app.js`; the diagram is the
+argument for how it is shaped, not a picture of the code, so it does not need refreshing
+when the code moves.
+
 ## Hot reload
 
 The Cordis Loader imports a plugin entry **once per process**, so editing
