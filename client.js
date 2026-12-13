@@ -397,6 +397,7 @@ window.__ModuleLoader__.load({
         'audit.err': 'failed',
         'audit.hint': 'One line per MCP tool call: tool, caller, source, duration and outcome. Query results are never logged.',
         'audit.clientHint': 'The program that made the call: dsh-agent, panel, or the name the MCP client gave when it connected.',
+        'audit.clientUnnamed': 'not recorded',
         'audit.rows': '{n} row(s)',
         'audit.prevPage': 'Previous',
         'audit.nextPage': 'Next',
@@ -1286,6 +1287,7 @@ window.__ModuleLoader__.load({
         'audit.err': '失败',
         'audit.hint': '每次 MCP 工具调用记一行：工具、调用方、数据源、耗时与结果。查询结果不会被记录。',
         'audit.clientHint': '发起这次调用的程序：dsh-agent、panel，或者 MCP 客户端连接时报上的名字。',
+        'audit.clientUnnamed': '未记录',
         'audit.rows': '{n} 行',
         'audit.prevPage': '上一页',
         'audit.nextPage': '下一页',
@@ -2467,6 +2469,15 @@ window.__ModuleLoader__.load({
         background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 7%, var(--dsw-alias-bg-base));
         color: var(--dsw-alias-state-error-primary);
       }
+      /* One height for everything in the strip — the two arrows, every number
+         and the ellipses — so the band never steps when a box grows to fit a
+         two-digit number, and 28px has a single place to be changed. */
+      .dbmcp-audit-pager,
+      .dbmcp-audit-page-btn,
+      .dbmcp-audit-pager .dbmcp-audit-prev,
+      .dbmcp-audit-pager .dbmcp-audit-next {
+        --dbmcp-audit-pager-height: 28px;
+      }
       .dbmcp-audit-pager {
         display: flex;
         flex-wrap: wrap;
@@ -2487,7 +2498,7 @@ window.__ModuleLoader__.load({
         align-items: center;
         gap: 4px;
         box-sizing: border-box;
-        height: 28px;
+        height: var(--dbmcp-audit-pager-height);
         padding: 0 10px;
       }
       .dbmcp-audit-pages {
@@ -2498,9 +2509,10 @@ window.__ModuleLoader__.load({
       }
       /* A fixed box per number, so the row does not shuffle sideways as the
          reader walks from page 9 to page 10. */
-      .dbmcp-audit-page-btn {        box-sizing: border-box;
+      .dbmcp-audit-page-btn {
+        box-sizing: border-box;
         min-width: 30px;
-        height: 28px;
+        height: var(--dbmcp-audit-pager-height);
         padding: 0 7px;
         border: 1px solid var(--dsw-alias-border-l1);
         border-radius: 6px;
@@ -17084,8 +17096,13 @@ function groupTables(tables) {
                       onChange: (event) => { setAuditQuery((current) => ({ ...current, client: event.target.value })); void loadAudit({ client: event.target.value, offset: 0 }) },
                     },
                     h('option', { value: '' }, t('audit.clientFilter.all')),
+                    /* The Host hands back `?` for the lines it cannot name a
+                       caller for (written before the field existed). It is a
+                       real bucket, but a bare `?` reads like a broken option,
+                       so the label says what it means while the value stays
+                       the token the filter compares. */
                     auditClients.map((client) =>
-                      h('option', { key: client, value: client }, client),
+                      h('option', { key: client, value: client }, client === '?' ? t('audit.clientUnnamed') : client),
                     ),
                   ),
                 ),
@@ -17130,7 +17147,7 @@ function groupTables(tables) {
                               localClock(entry.at),
                             ),
                             h('span', { className: 'dbmcp-audit-tool', title: entry.tool || '?' }, entry.tool || '?'),
-                            h('span', { className: 'dbmcp-audit-client', title: t('audit.clientHint') }, entry.client || '?'),
+                            h('span', { className: 'dbmcp-audit-client', title: t('audit.clientHint') }, entry.client || t('audit.clientUnnamed')),
                             h('span', { className: 'dbmcp-pill' }, entry.datasource || t('sources.default')),
                             h('span', { className: 'dbmcp-hint dbmcp-audit-ms' }, `${entry.ms ?? 0}ms`),
                             h(

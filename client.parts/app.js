@@ -11589,8 +11589,13 @@ function groupTables(tables) {
                       onChange: (event) => { setAuditQuery((current) => ({ ...current, client: event.target.value })); void loadAudit({ client: event.target.value, offset: 0 }) },
                     },
                     h('option', { value: '' }, t('audit.clientFilter.all')),
+                    /* The Host hands back `?` for the lines it cannot name a
+                       caller for (written before the field existed). It is a
+                       real bucket, but a bare `?` reads like a broken option,
+                       so the label says what it means while the value stays
+                       the token the filter compares. */
                     auditClients.map((client) =>
-                      h('option', { key: client, value: client }, client),
+                      h('option', { key: client, value: client }, client === '?' ? t('audit.clientUnnamed') : client),
                     ),
                   ),
                 ),
@@ -11635,7 +11640,7 @@ function groupTables(tables) {
                               localClock(entry.at),
                             ),
                             h('span', { className: 'dbmcp-audit-tool', title: entry.tool || '?' }, entry.tool || '?'),
-                            h('span', { className: 'dbmcp-audit-client', title: t('audit.clientHint') }, entry.client || '?'),
+                            h('span', { className: 'dbmcp-audit-client', title: t('audit.clientHint') }, entry.client || t('audit.clientUnnamed')),
                             h('span', { className: 'dbmcp-pill' }, entry.datasource || t('sources.default')),
                             h('span', { className: 'dbmcp-hint dbmcp-audit-ms' }, `${entry.ms ?? 0}ms`),
                             h(

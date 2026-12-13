@@ -1394,6 +1394,15 @@ check('audit client filter: a stale selection falls back to all', /clientFilterV
 // with a menu that promised everything. The selection leaves the request too.
 check('audit client filter: a stale selection leaves the request, not just the label', /if \(!chosen \|\| !Array\.isArray\(audit\.clients\) \|\| audit\.clients\.includes\(chosen\)\) return/.test(source) && /void loadAudit\(\{ client: '', offset: 0 \}\)/.test(source))
 check('audit client filter: the select is wired to a handler', /dbmcp-audit-client-filter/.test(source) && /setAuditQuery\(\(current\) => \(\{ \.\.\.current, client: event\.target\.value/.test(source))
+// `?` is the Host's label for a line with no recorded caller. It has to stay a
+// usable option, but the visible text says what it means instead of showing a
+// bare question mark; the value keeps the token the filter compares.
+check(
+  'audit client filter: the unnamed bucket reads as words, keeps the ? value',
+  /client === '\?' \? t\('audit\.clientUnnamed'\) : client/.test(source) &&
+    /h\('option', \{ key: client, value: client \}/.test(source),
+)
+check('audit client filter: a row with no caller says so instead of ?', /entry\.client \|\| t\('audit\.clientUnnamed'\)/.test(source))
 check('audit errors: a failed row is tinted as a whole', /entry\.ok \? null : 'is-error'/.test(source) && /\.dbmcp-audit\.is-error \{/.test(source))
 check('audit slow: over 500ms is yellow, over 1s is red', /Number\(entry\.ms \|\| 0\) > 1000 \? 'is-very-slow' : Number\(entry\.ms \|\| 0\) > 500 \? 'is-slow'/.test(source) && /\.dbmcp-audit\.is-slow \.dbmcp-audit-ms/.test(source) && /\.dbmcp-audit\.is-very-slow \.dbmcp-audit-ms/.test(source))
 

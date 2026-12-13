@@ -233,6 +233,50 @@ try {
   const combined = await get('/audit?query=execute&outcome=ok&client=dsh-agent')
   check('query, outcome and client combine', combined.body.matched === 1 && combined.body.entries[0].tool === 'mcp__db__execute_sql')
 
+  // A line written before the `client` field existed names no caller at all.
+  // The dropdown labels those `?` — so picking that option has to be a real
+  // filter over exactly those lines, not an option that always reads 0 of 0
+  // (the two sides used to compare `"?"` against `""`).
+  await writeFile(
+    join(dir, 'logs', 'audit.jsonl'),
+    [
+      auditLine({ tool: 'mcp__db__list_tables', client: 'panel', sql: 'named caller' }),
+      // No `client` key: the shape of every line written before it was added.
+      JSON.stringify({ at: '2026-11-08T10:00:00.000Z', tool: 'mcp__db__execute_sql', ok: true, ms: 7, sql: 'anonymous caller' }),
+      '',
+    ].join('\n'),
+    'utf8',
+  )
+  const unlabelled = await get('/audit?limit=10')
+  check(
+    'a line with no caller is offered as ? in the dropdown',
+    JSON.stringify(unlabelled.body.clients) === JSON.stringify(['?', 'panel']),
+    JSON.stringify(unlabelled.body.clients),
+  )
+  const pickedUnlabelled = await get('/audit?client=%3F')
+  check(
+    'picking ? filters to the lines with no caller',
+    pickedUnlabelled.body.matched === 1 && pickedUnlabelled.body.entries[0].sql === 'anonymous caller',
+    JSON.stringify({ matched: pickedUnlabelled.body.matched, sql: pickedUnlabelled.body.entries.map((e) => e.sql) }),
+  )
+  const pickedPanel = await get('/audit?client=panel')
+  check(
+    'the ? bucket does not swallow the named callers',
+    pickedPanel.body.matched === 1 && pickedPanel.body.entries[0].sql === 'named caller',
+    JSON.stringify(pickedPanel.body.entries.map((e) => e.sql)),
+  )
+  // Back to the three-line fixture the checks below read, in the order they expect.
+  await writeFile(
+    join(dir, 'logs', 'audit.jsonl'),
+    [
+      auditLine({ tool: 'mcp__db__list_tables', client: 'panel', ms: 5, sql: 'select axb, 1000, C:\\tmp from t' }),
+      auditLine({ tool: 'mcp__db__execute_sql', client: 'dsh-agent', sql: 'select 100% from t', ms: 30 }),
+      auditLine({ tool: 'mcp__db__describe_table', client: 'cursor', ok: false, error: 'boom', ms: 900, sql: "select 'a_b' from t" }),
+      '',
+    ].join('\n'),
+    'utf8',
+  )
+
   for (const bad of ['0', '-3', 'abc', '9999']) {
     const clamped = await get(`/audit?limit=${bad}`)
     check(`limit ${bad} clamps into 1..200`, clamped.status === 200 && clamped.body.entries.length >= 1 && clamped.body.entries.length <= 200)

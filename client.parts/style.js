@@ -588,6 +588,15 @@
         background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 7%, var(--dsw-alias-bg-base));
         color: var(--dsw-alias-state-error-primary);
       }
+      /* One height for everything in the strip — the two arrows, every number
+         and the ellipses — so the band never steps when a box grows to fit a
+         two-digit number, and 28px has a single place to be changed. */
+      .dbmcp-audit-pager,
+      .dbmcp-audit-page-btn,
+      .dbmcp-audit-pager .dbmcp-audit-prev,
+      .dbmcp-audit-pager .dbmcp-audit-next {
+        --dbmcp-audit-pager-height: 28px;
+      }
       .dbmcp-audit-pager {
         display: flex;
         flex-wrap: wrap;
@@ -608,7 +617,7 @@
         align-items: center;
         gap: 4px;
         box-sizing: border-box;
-        height: 28px;
+        height: var(--dbmcp-audit-pager-height);
         padding: 0 10px;
       }
       .dbmcp-audit-pages {
@@ -619,9 +628,10 @@
       }
       /* A fixed box per number, so the row does not shuffle sideways as the
          reader walks from page 9 to page 10. */
-      .dbmcp-audit-page-btn {        box-sizing: border-box;
+      .dbmcp-audit-page-btn {
+        box-sizing: border-box;
         min-width: 30px;
-        height: 28px;
+        height: var(--dbmcp-audit-pager-height);
         padding: 0 7px;
         border: 1px solid var(--dsw-alias-border-l1);
         border-radius: 6px;

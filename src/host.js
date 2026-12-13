@@ -111,6 +111,16 @@ function auditMatches(entry, query) {
   // `query` arrives already trimmed and lowercased; blank means no text filter.
   return !query || auditHaystack(entry).includes(query);
 }
+
+/* The caller a line names, as one label. Lines written before the field
+   existed (and any line whose writer could not ask the handshake) have no
+   `client` at all, and the panel shows those as `?` — so the dropdown, the
+   filter and the row all have to agree on that same label. Deriving it in one
+   place is what keeps "?" from being offered as an option that matches
+   nothing. */
+function auditClientLabel(entry) {
+  return (typeof entry.client === "string" && entry.client) || "?";
+}
 const PYTHON_CACHE_MS = 30_000;
 /* How much of a running `setup` the page can read back. Two hundred lines
    covers a pip run that resolves a lot of wheels, and the number is small
@@ -3602,19 +3612,12 @@ export function createHost(options = {}) {
     /* The dropdown is built from this list, so it must not apply the client
        filter itself — picking one caller would otherwise hide all the others
        and the selection could never be changed back through the menu. */
-    const clients = [
-      ...new Set(
-        byText.map(
-          (entry) => (typeof entry.client === "string" && entry.client) || "?",
-        ),
-      ),
-    ]
-      .sort()
-      .slice(0, 50);
+    const clients = [...new Set(byText.map(auditClientLabel))].sort().slice(0, 50);
+    /* Same label on both sides: the option the menu offers is the value the
+       filter compares, so `?` (the lines with no recorded caller) is a real,
+       selectable bucket instead of an option that always reads 0 of 0. */
     const matchedEntries = client
-      ? byText.filter(
-          (entry) => (typeof entry.client === "string" ? entry.client : "") === client,
-        )
+      ? byText.filter((entry) => auditClientLabel(entry) === client)
       : byText;
     // `entries` is oldest-first after the parse, so the newest end is its tail.
     const end = Math.max(0, matchedEntries.length - offset);
