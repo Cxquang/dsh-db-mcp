@@ -57,9 +57,9 @@ report of each version in more detail.
 - **The audit tab pages instead of growing a list.** Every answer used to be appended under the
   one before it, so a long log turned into a scroll you could not leave and the card never said
   where you were. It now asks the Host for one page at a time — the route already took `offset`
-  and `limit` — and draws **Previous** / **Next** with a "page X of Y" counter. A page replaces
-  the page before it, a refresh re-reads the page on screen (snapping back to the last one that
-  still exists if retention shortened the log), and no pager is drawn when nothing matches.
+  and `limit` — and draws a pager instead of an append button. A page replaces the page before
+  it, a refresh re-reads the page on screen (snapping back to the last one that still exists if
+  retention shortened the log), and no pager is drawn when nothing matches.
 - **The connection deadline and the retry pause moved to the Tools page.** Both apply to every
   tool, not just a directory refresh, but they lived on Share under a "Catalog refresh limits"
   heading. The card is "Catalog and connection limits" now and sits on Tools beside the other
@@ -72,6 +72,30 @@ report of each version in more detail.
   are corrected, in both languages, and a test now fails on the old wording.
 
 ### Fixed
+- **The caller-less history lines are a bucket you can actually pick.** The client
+  menu has offered `?` for the lines written before the `client` field existed, but
+  the filter compared against an empty string, so choosing that option always answered
+  0 of 0 — an entry nobody could select. The menu, the filter and the row now take their
+  label from one function, so the option the menu offers is the value the filter
+  compares. The label is words as well — *not recorded* / *未记录* — because a bare
+  question mark reads as a broken option rather than as a fact about an old line; the
+  value stays `?`, so the request keeps the token the Host knows.
+  (`src/host.js`, `client.parts/app.js`, `client.parts/dict.js`, `dev/p5.test.mjs`,
+  `dev/render.test.mjs`.)
+- **The page-size pick survives a filter click made while the page is still loading.**
+  The size was recorded only when its answer arrived, so a filter pressed in that window
+  rebuilt the request from the old value, re-sent the old size and silently undid the
+  pick — and the select snapped back under the reader's hand. It is bound to the
+  reader's choice now instead of to the answered size. The two ellipses also say which
+  way they jump, and the go-to box carries the label the size box already had.
+  (`client.parts/app.js`, `client.parts/dict.js`, `client.parts/style.js`,
+  `dev/render.test.mjs`.)
+- **The page controls stay on one row.** Their two boxes inherited `.dbmcp-input` and
+  `.dbmcp-select` at `width: 100%`, which out-ordered the pager's own rules — the jump
+  box stretched across the card and the count wrapped away from the controls it
+  describes. Both are scoped under the row now. The pager's 28px height also lives in
+  one custom property instead of three literal copies, so the band cannot step when a
+  box grows for a two-digit number. (`client.parts/style.js`, `client.js`.)
 - **The tools card's grouping is now covered by `npm test`.** `dev/tool-groups.test.mjs`
   existed and passed, but no npm script ran it — so a tool the server grew without a
   `TOOL_GROUPS` entry would have vanished from the page and no CI job would have noticed.
