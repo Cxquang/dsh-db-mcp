@@ -18,7 +18,7 @@
  *
  * Run through `npm test`.
  */
-import { execFile, execFileSync } from 'node:child_process'
+import { exec, execFile, execFileSync } from 'node:child_process'
 import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -28,6 +28,10 @@ import { promisify } from 'node:util'
 import { REFUSED_PORTS, refusedByFetch } from './port.mjs'
 
 const run = promisify(execFile)
+/* For the one command that has to go through a shell: `exec` takes a single
+   string, so there are no arguments for Node to concatenate unescaped (see the
+   `npm pack` call below). */
+const runShell = promisify(exec)
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 
 let pass = 0
@@ -240,12 +244,17 @@ check(
 
 /* `npm.cmd` cannot be spawned with execFile on Windows (EINVAL, Node's CVE-2024-27980
    mitigation), which is the same trap the launcher fell into; going through the
-   shell lets cmd resolve `npm` on PATH and is harmless on POSIX. */
+   shell lets cmd resolve `npm` on PATH and is harmless on POSIX.
+
+   It has to be `exec` with one command string, not `execFile` + `shell: true`:
+   Node 24 warns on the latter (DEP0190 — arguments are concatenated, not
+   escaped), and on CI that warning is the only thing a green run prints. The
+   directory goes in `cwd`, never in the command, so a path with a space needs
+   no quoting. */
 const packJson = JSON.parse(
   (
-    await run(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['pack', '--dry-run', '--json'], {
+    await runShell('npm pack --dry-run --json', {
       cwd: root,
-      shell: true,
       maxBuffer: 16 * 1024 * 1024,
     })
   ).stdout,

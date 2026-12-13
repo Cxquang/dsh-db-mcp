@@ -21,6 +21,40 @@ report of each version in more detail.
 
 ## [Unreleased]
 
+### Changed
+- **The CI workflows run on node24 actions.** `actions/checkout@v4`,
+  `actions/setup-node@v4` and `actions/setup-python@v5` all target the node20
+  runtime, which GitHub now deprecates on the hosted runners — every ci and
+  publish run printed a warning naming all three, on all six cells. They are on
+  `@v7` now, the first major of each that ships node24. None of the three
+  breaking changes between those versions reaches this repository: checkout v7
+  refuses a fork's code only under `pull_request_target` and `workflow_run`
+  (this workflow uses `pull_request` only), setup-node v7 drops a dummy
+  `NODE_AUTH_TOKEN` fallback (publishing authenticates with OIDC
+  `id-token: write` and `--provenance`), and setup-python v7 changes nothing but
+  its internals. `actions/checkout` v5+ also needs a runner of at least
+  v2.327.1; the hosted runners report 2.338.2. (`.github/workflows/ci.yml`,
+  `.github/workflows/publish.yml`.)
+
+### Fixed
+- **`npm test` no longer prints a Node deprecation warning of its own.**
+  `dev/infra.test.mjs` asked npm for the packed file list with
+  `execFile(...)` plus `shell: true`. Node 24 deprecates that combination
+  (DEP0190): the arguments are concatenated, not escaped. It is one command
+  string through `exec` now, with the directory in `cwd`, so there are no
+  arguments to concatenate. The Windows reason for using a shell at all is
+  unchanged — `npm.cmd` cannot be spawned directly since Node's CVE-2024-27980
+  mitigation. (`dev/infra.test.mjs`.)
+
+### Documentation
+- **The two design specs no longer read "待批准" for work that shipped.** The SQL
+  panel's source column, blocks, header sort and column filter went out in
+  v3.1.0; the split of the catalog limits with the rewritten Share hint went out
+  in v3.4.0. Both files still opened with a pending-approval status, which is
+  the one line a reader checks first.
+  (`docs/superpowers/specs/2026-12-05-sql-panel-source-column-design.md`,
+  `docs/superpowers/specs/2026-12-12-split-catalog-limits-design.md`.)
+
 ## [3.4.0] - 2026-12-13
 
 ### Added

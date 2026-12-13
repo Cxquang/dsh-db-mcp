@@ -57,7 +57,10 @@ jobs:
       PYTHONUTF8: '1'
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        # v7 runs on node24; v4 targeted node20, which GitHub now deprecates on
+        # the hosted runners. `checkout` keeps the same inputs across v4 -> v7,
+        # so `fetch-depth: 0` below still does what it did.
+        uses: actions/checkout@v7
         with:
           # The ancestry check below walks history, so the shallow default (one
           # commit) is not enough: `merge-base --is-ancestor` would answer "no"
@@ -93,7 +96,12 @@ jobs:
           fi
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        # v7 is the first major to run on node24; the `registry-url` input is
+        # unchanged. Its one breaking change removes a dummy `NODE_AUTH_TOKEN`
+        # fallback — this workflow never sets that token, it authenticates with
+        # the OIDC `id-token: write` permission and `--provenance`, which the
+        # release notes state is unaffected.
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'
@@ -102,7 +110,7 @@ jobs:
         # dev/shims.test.mjs starts the real Python MCP server and asserts that
         # the eight `mcp__db__*` tools get published, so the runner needs the
         # interpreter *and* the server's dependencies.
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 

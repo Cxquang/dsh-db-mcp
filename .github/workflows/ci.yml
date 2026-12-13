@@ -49,17 +49,22 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        # v5 and later run on the node24 runtime; v4 targeted node20, which
+        # GitHub now deprecates on the hosted runners, so every run printed a
+        # warning naming all three of these actions. v7 also refuses to check
+        # out a fork's code under `pull_request_target` — this workflow uses
+        # `pull_request` only, so that default changes nothing here.
+        uses: actions/checkout@v7
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
 
       - name: Set up Python
         # 3.10 is the floor the server supports; 3.12 is what publish.yml uses.
         # Pinning one version keeps the matrix about platforms, not interpreters.
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
