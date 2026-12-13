@@ -1,6 +1,6 @@
 {
   "name": "dsh-db-mcp",
-  "version": "3.3.0",
+  "version": "3.4.0",
   "description": "DSH plugin: import the connections DBeaver already knows (saved passwords included), query them through nine MCP tools across SQLite, PostgreSQL, MySQL, Oracle and openGauss - shared by every DSH profile and by any other MCP client, read-only by default, every call audited.",
   "keywords": [
     "dsh",
