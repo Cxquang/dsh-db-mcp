@@ -23,7 +23,7 @@
 ```sh
 dsh plugin --profile desktop add dsh-db-mcp     # 全新安装，桌面端
 dsh plugin --profile web add dsh-db-mcp         # Web 界面的 profile
-dsh plugin --profile desktop add dsh-db-mcp@0.8.0     # 锁定某个版本
+dsh plugin --profile desktop add dsh-db-mcp@3.4.0     # 锁定某个版本
 dsh plugin --profile desktop remove dsh-db-mcp         # 卸载
 dsh plugin --profile desktop why dsh-db-mcp            # 当前装的是哪个版本
 ```
@@ -62,7 +62,7 @@ foreach ($p in $profiles) {
 }
 ```
 
-如果 pnpm 回答 `Already up to date`，写出版本号强制升级：`dsh plugin --profile desktop add dsh-db-mcp@0.9.7`。
+如果 pnpm 回答 `Already up to date`，写出版本号强制升级：`dsh plugin --profile desktop add dsh-db-mcp@3.4.0`。
 
 你配置的东西不会有风险：数据源、已存口令、设置与审计日志都在 `~/.dsh/db-mcp`，不在包目录里。
 
@@ -176,7 +176,7 @@ kind: mysql
 target: 127.0.0.1:3306/demo
 at: 2026-11-09 21:41:06 UTC+08:00
 error: MySQL connection failed: (2003, "Can't connect to MySQL server on '127.0.0.1' …")
-plugin: dsh-db-mcp 0.8.0
+plugin: dsh-db-mcp 3.4.0
 ```
 
 测试失败不会再弹到标签页上方的横幅——那条横幅只留给保存、删除、安装依赖这类面板操作。

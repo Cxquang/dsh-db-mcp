@@ -28,7 +28,7 @@ needs `--profile` before the pnpm verb:
 ```sh
 dsh plugin --profile desktop add dsh-db-mcp     # fresh install, desktop app
 dsh plugin --profile web add dsh-db-mcp         # the web UI's profile
-dsh plugin --profile desktop add dsh-db-mcp@0.8.0     # pin a version
+dsh plugin --profile desktop add dsh-db-mcp@3.4.0     # pin a version
 dsh plugin --profile desktop remove dsh-db-mcp         # uninstall
 dsh plugin --profile desktop why dsh-db-mcp            # which version is installed
 ```
@@ -86,7 +86,7 @@ foreach ($p in $profiles) {
 ```
 
 If pnpm answers `Already up to date`, name the version to force the move:
-`dsh plugin --profile desktop add dsh-db-mcp@0.9.7`.
+`dsh plugin --profile desktop add dsh-db-mcp@3.4.0`.
 
 Nothing you configured is at risk: sources, saved passwords, settings and the audit
 log live in `~/.dsh/db-mcp`, outside the package.
@@ -305,7 +305,7 @@ kind: mysql
 target: 127.0.0.1:3306/demo
 at: 2026-11-09 21:41:06 UTC+08:00
 error: MySQL connection failed: (2003, "Can't connect to MySQL server on '127.0.0.1' …")
-plugin: dsh-db-mcp 0.8.0
+plugin: dsh-db-mcp 3.4.0
 ```
 
 The panel does not repeat probe failures in the banner above the tabs — that strip

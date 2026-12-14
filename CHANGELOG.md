@@ -47,6 +47,18 @@ report of each version in more detail.
   mitigation. (`dev/infra.test.mjs`.)
 
 ### Documentation
+- **Every picture and the file-structure diagram now show 3.4.0.** The three
+  panel captures were re-shot against the running 3.4.0 build — the list with
+  four sources on twelve tabs, the client picker, and a full-height tools page
+  that shows all twenty-one tools in their six folds beside the Context
+  optimisation and Catalog-and-connection-limits cards, the latter on Tools where
+  it moved. `docs/architecture.drawio` gained the same treatment: its title says
+  v3.4.0 and every line number in both pages was re-measured against today's
+  checkout, so `asset/architecture-calls.png` was exported again. The two guides
+  stop pinning `0.8.0` / `0.9.7` in their install examples — they pin 3.4.0, and
+  the probe report they quote names that version too. (`asset/ui-sources.png`,
+  `asset/ui-clients.png`, `asset/ui-tools.png`, `asset/architecture-calls.png`,
+  `docs/architecture.drawio`, `docs/guide.md`, `docs/guide.zh.md`.)
 - **The two design specs no longer read "待批准" for work that shipped.** The SQL
   panel's source column, blocks, header sort and column filter went out in
   v3.1.0; the split of the catalog limits with the rewritten Share hint went out

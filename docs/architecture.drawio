@@ -4,13 +4,13 @@
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
-        <mxCell id="p1t" parent="1" style="text;fontSize=16;fontStyle=1;align=left;verticalAlign=middle;whiteSpace=wrap;html=1;" value="dsh-db-mcp v3.3.0 · 工程文件结构" vertex="1">
+        <mxCell id="p1t" parent="1" style="text;fontSize=16;fontStyle=1;align=left;verticalAlign=middle;whiteSpace=wrap;html=1;" value="dsh-db-mcp v3.4.0 · 工程文件结构" vertex="1">
           <mxGeometry height="30" width="520" x="20" y="8" as="geometry" />
         </mxCell>
         <mxCell id="c1" parent="1" style="swimlane;startSize=24;fillColor=#f7f9fc;strokeColor=#9aa4b2;fontSize=11;fontStyle=1;whiteSpace=wrap;html=1;" value="浏览器 · Web Client" vertex="1">
           <mxGeometry height="252" width="190" x="20" y="52" as="geometry" />
         </mxCell>
-        <mxCell id="n1" parent="c1" style="rounded=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;whiteSpace=wrap;html=1;" value="client.js&lt;br&gt;面板 UI · 16940 行" vertex="1">
+        <mxCell id="n1" parent="c1" style="rounded=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;whiteSpace=wrap;html=1;" value="client.js&lt;br&gt;面板 UI · 17502 行" vertex="1">
           <mxGeometry height="44" width="166" x="12" y="30" as="geometry" />
         </mxCell>
         <mxCell id="nui" parent="c1" style="rounded=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=10;whiteSpace=wrap;html=1;" value="ui/&lt;br&gt;独立页 shell.html · shell.js · server.mjs" vertex="1">
@@ -34,13 +34,13 @@
         <mxCell id="n5" parent="c2" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;whiteSpace=wrap;html=1;" value="index.js · 135 行&lt;br&gt;Cordis 入口 · 2 条路由" vertex="1">
           <mxGeometry height="38" width="250" x="12" y="30" as="geometry" />
         </mxCell>
-        <mxCell id="n6" parent="c2" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;whiteSpace=wrap;html=1;" value="src/host.js · 6567 行&lt;br&gt;注册表 / 导入 / 探测 / 设置 / 审计 / 路由" vertex="1">
+        <mxCell id="n6" parent="c2" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;whiteSpace=wrap;html=1;" value="src/host.js · 6763 行&lt;br&gt;注册表 / 导入 / 探测 / 设置 / 审计 / 路由" vertex="1">
           <mxGeometry height="38" width="250" x="12" y="88" as="geometry" />
         </mxCell>
-        <mxCell id="n7" parent="c2" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;whiteSpace=wrap;html=1;" value="src/tools.js · 1507 行&lt;br&gt;spawn Python · 工具桥接 / 作用域" vertex="1">
+        <mxCell id="n7" parent="c2" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;whiteSpace=wrap;html=1;" value="src/tools.js · 1566 行&lt;br&gt;spawn Python · 工具桥接 / 作用域" vertex="1">
           <mxGeometry height="38" width="250" x="12" y="146" as="geometry" />
         </mxCell>
-        <mxCell id="n8" parent="c2" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;whiteSpace=wrap;html=1;" value="src/mcp.js · 324 行&lt;br&gt;stdio JSON-RPC 客户端" vertex="1">
+        <mxCell id="n8" parent="c2" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;whiteSpace=wrap;html=1;" value="src/mcp.js · 325 行&lt;br&gt;stdio JSON-RPC 客户端" vertex="1">
           <mxGeometry height="38" width="250" x="12" y="204" as="geometry" />
         </mxCell>
         <mxCell id="n8b" parent="c2" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;whiteSpace=wrap;html=1;" value="src/cli.js · src/skill.js&lt;br&gt;独立页 / 命令行 · 技能提供方" vertex="1">
@@ -49,10 +49,10 @@
         <mxCell id="c3" parent="1" style="swimlane;startSize=24;fillColor=#f7f9fc;strokeColor=#9aa4b2;fontSize=11;fontStyle=1;whiteSpace=wrap;html=1;" value="Python 子进程 · FastMCP" vertex="1">
           <mxGeometry height="300" width="244" x="536" y="52" as="geometry" />
         </mxCell>
-        <mxCell id="n9" parent="c3" style="rounded=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;whiteSpace=wrap;html=1;" value="server/main.py · 1529 行&lt;br&gt;FastMCP · 21 个工具" vertex="1">
+        <mxCell id="n9" parent="c3" style="rounded=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;whiteSpace=wrap;html=1;" value="server/main.py · 1530 行&lt;br&gt;FastMCP · 21 个工具" vertex="1">
           <mxGeometry height="38" width="204" x="12" y="30" as="geometry" />
         </mxCell>
-        <mxCell id="n10" parent="c3" style="rounded=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;whiteSpace=wrap;html=1;" value="server/engines.py · 3700 行&lt;br&gt;连接 / 元数据 / 查询 / DDL" vertex="1">
+        <mxCell id="n10" parent="c3" style="rounded=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;whiteSpace=wrap;html=1;" value="server/engines.py · 3703 行&lt;br&gt;连接 / 元数据 / 查询 / DDL" vertex="1">
           <mxGeometry height="38" width="204" x="12" y="88" as="geometry" />
         </mxCell>
         <mxCell id="n11" parent="c3" style="rounded=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;whiteSpace=wrap;html=1;" value="server/store.py · 1023 行&lt;br&gt;读取注册表 / 解析标识符" vertex="1">
@@ -137,7 +137,7 @@
         <mxCell id="b1" parent="1" style="swimlane;startSize=24;fillColor=#f7f9fc;strokeColor=#9aa4b2;fontSize=11;fontStyle=1;whiteSpace=wrap;html=1;" value="① 面板调用链：client.parts/app.js → HTTP → src/host.js" vertex="1">
           <mxGeometry height="110" width="780" x="10" y="60" as="geometry" />
         </mxCell>
-        <mxCell id="p1" parent="b1" style="rounded=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=10;whiteSpace=wrap;html=1;" value="client.parts/app.js&lt;br&gt;MainPanel() 3822" vertex="1">
+        <mxCell id="p1" parent="b1" style="rounded=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=10;whiteSpace=wrap;html=1;" value="client.parts/app.js&lt;br&gt;MainPanel() 3943" vertex="1">
           <mxGeometry height="44" width="124" x="14" y="30" as="geometry" />
         </mxCell>
         <mxCell id="p2" parent="b1" style="rounded=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=10;whiteSpace=wrap;html=1;" value="apiGet / apiPost&lt;br&gt;295 / 307" vertex="1">
@@ -146,7 +146,7 @@
         <mxCell id="p3" parent="b1" style="rounded=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=10;whiteSpace=wrap;html=1;" value="index.js 路由&lt;br&gt;webServer 78" vertex="1">
           <mxGeometry height="44" width="124" x="322" y="30" as="geometry" />
         </mxCell>
-        <mxCell id="p4" parent="b1" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;whiteSpace=wrap;html=1;" value="src/host.js&lt;br&gt;handle() 5749" vertex="1">
+        <mxCell id="p4" parent="b1" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;whiteSpace=wrap;html=1;" value="src/host.js&lt;br&gt;handle() 5942" vertex="1">
           <mxGeometry height="44" width="124" x="476" y="30" as="geometry" />
         </mxCell>
         <mxCell id="p5" parent="b1" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;whiteSpace=wrap;html=1;" value="业务函数&lt;br&gt;→ sendJson()" vertex="1">
@@ -167,10 +167,10 @@
         <mxCell id="b2" parent="1" style="swimlane;startSize=24;fillColor=#f7f9fc;strokeColor=#9aa4b2;fontSize=11;fontStyle=1;whiteSpace=wrap;html=1;" value="② Agent 工具调用链：src/tools.js → src/mcp.js → server/*.py" vertex="1">
           <mxGeometry height="200" width="780" x="10" y="190" as="geometry" />
         </mxCell>
-        <mxCell id="q1" parent="b2" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;whiteSpace=wrap;html=1;" value="src/tools.js&lt;br&gt;createBridge() 806" vertex="1">
+        <mxCell id="q1" parent="b2" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;whiteSpace=wrap;html=1;" value="src/tools.js&lt;br&gt;createBridge() 849" vertex="1">
           <mxGeometry height="44" width="124" x="14" y="32" as="geometry" />
         </mxCell>
-        <mxCell id="q2" parent="b2" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;whiteSpace=wrap;html=1;" value="invoke() 883&lt;br&gt;withRowLimit() 1041" vertex="1">
+        <mxCell id="q2" parent="b2" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;whiteSpace=wrap;html=1;" value="invoke() 926&lt;br&gt;withRowLimit() 1084" vertex="1">
           <mxGeometry height="44" width="124" x="168" y="32" as="geometry" />
         </mxCell>
         <mxCell id="q3" parent="b2" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;whiteSpace=wrap;html=1;" value="src/mcp.js&lt;br&gt;callTool() 167" vertex="1">
@@ -223,16 +223,16 @@
         <mxCell id="s1" parent="b3" style="rounded=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=10;whiteSpace=wrap;html=1;" value="index.js apply() 25&lt;br&gt;loadHost() 31" vertex="1">
           <mxGeometry height="44" width="124" x="14" y="30" as="geometry" />
         </mxCell>
-        <mxCell id="s2" parent="b3" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;whiteSpace=wrap;html=1;" value="src/host.js&lt;br&gt;createHost() 2187" vertex="1">
+        <mxCell id="s2" parent="b3" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;whiteSpace=wrap;html=1;" value="src/host.js&lt;br&gt;createHost() 2226" vertex="1">
           <mxGeometry height="44" width="124" x="168" y="30" as="geometry" />
         </mxCell>
-        <mxCell id="s3" parent="b3" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;whiteSpace=wrap;html=1;" value="createBridge()&lt;br&gt;tools.js 806" vertex="1">
+        <mxCell id="s3" parent="b3" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;whiteSpace=wrap;html=1;" value="createBridge()&lt;br&gt;tools.js 849" vertex="1">
           <mxGeometry height="44" width="124" x="322" y="30" as="geometry" />
         </mxCell>
-        <mxCell id="s4" parent="b3" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;whiteSpace=wrap;html=1;" value="boot() 1180&lt;br&gt;McpClient.start() 115" vertex="1">
+        <mxCell id="s4" parent="b3" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;whiteSpace=wrap;html=1;" value="boot() 1239&lt;br&gt;McpClient.start() 115" vertex="1">
           <mxGeometry height="44" width="124" x="476" y="30" as="geometry" />
         </mxCell>
-        <mxCell id="s5" parent="b3" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;whiteSpace=wrap;html=1;" value="registerTools() 1085&lt;br&gt;mcp__db__* 工具" vertex="1">
+        <mxCell id="s5" parent="b3" style="rounded=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;whiteSpace=wrap;html=1;" value="registerTools() 1128&lt;br&gt;mcp__db__* 工具" vertex="1">
           <mxGeometry height="44" width="124" x="630" y="30" as="geometry" />
         </mxCell>
         <mxCell id="snote" parent="b3" style="text;fontSize=9;fontColor=#444444;align=left;verticalAlign=middle;whiteSpace=wrap;html=1;" value="热重载：POST /reload → unloadHost() → import ./src/host.js?v=n+1 → createHost()（index.js 自身改动仍需重启 DSH）；POST /mcp/restart 只替换 Python 子进程，工具注册保持不变，避免 agent 工具目录失效。" vertex="1">
