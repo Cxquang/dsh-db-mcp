@@ -5330,6 +5330,82 @@ export function createHost(options = {}) {
     );
   }
 
+  /* The SQL page's completion needs table names, and the names it can use are
+     already on disk: every `list_tables` and every `describe_table` leaves a
+     `catalog/<id>.json` behind. Reading those files is the difference between a
+     completion that answers at once and one that opens a database connection
+     per keystroke, so this touches no database, no Python child and no network —
+     it lists one directory and parses what is in it.
+
+     The naming is `server/store.py`'s: `<id>.json`, plus one `<id>__<schema>.json`
+     per schema. It is deliberately not re-derived here. The directory is listed
+     and the names are matched, so a change on the Python side cannot leave the
+     two disagreeing about which file holds which source. */
+  const CATALOG_TABLE_CAP = 2000;
+  /* The most sources one completion may ask about. 16 is `server/aggregate.py`'s
+     `MAX_FANOUT`: offering names for more sources than a statement can run on
+     would suggest a fan-out the tool goes on to refuse. */
+  const CATALOG_FANOUT_CAP = 16;
+  async function readCatalog(ids) {
+    const catalogDir = join(dir, "catalog");
+    let names = [];
+    try {
+      names = await readdir(catalogDir);
+    } catch {
+      /* A source that was never listed has no directory to read either, and that
+         is an answer rather than a failure: the caller reports it as `missing`. */
+      names = [];
+    }
+    /* Null-prototype, because the keys are whatever the caller named: a source
+       called `__proto__` would otherwise set this object's prototype instead of
+       adding an entry, and the source would vanish from the answer. */
+    const sources = Object.create(null);
+    for (const id of ids) {
+      /* A source's own files, with the schema-free one read last. Two files can
+         both know a table, and the named one was written for one schema while the
+         plain one predates schemas altogether — so the named files answer first
+         and the fallback only fills what they did not. `catalog_schemas` reads
+         them in that order for the same reason. */
+      const plain = `${id}.json`;
+      const own = names
+        .filter(
+          (name) =>
+            name.endsWith(".json") &&
+            (name === plain || name.startsWith(`${id}__`)),
+        )
+        .sort((left, right) => {
+          if (left === plain) return 1;
+          if (right === plain) return -1;
+          return left < right ? -1 : left > right ? 1 : 0;
+        });
+      const byName = new Map();
+      for (const name of own) {
+        const read = await readJson(join(catalogDir, name));
+        const tables = cleanRecord(cleanRecord(read.value).tables);
+        for (const [table, entry] of Object.entries(tables)) {
+          const columns = cleanRecord(cleanRecord(entry).columns);
+          /* the columns already held are spread second, so the first file to
+             mention a table wins a disagreement about one of its columns. Only
+             names and types travel: `readAt` is freshness, and completion has no
+             use for it. */
+          byName.set(table, { ...columns, ...(byName.get(table) || {}) });
+        }
+      }
+      const all = [...byName.keys()].sort();
+      sources[id] = {
+        tables: all
+          .slice(0, CATALOG_TABLE_CAP)
+          .map((table) => ({ name: table, columns: byName.get(table) })),
+        /* The cap keeps a catalogue of a thousand tables from arriving whole on
+           every page load, but a cut list that does not say it is cut reads as
+           the whole list. */
+        truncated: all.length > CATALOG_TABLE_CAP,
+        missing: own.length === 0,
+      };
+    }
+    return { sources };
+  }
+
   /**
    * Read-only schema browsing for the panel (P7). It only calls list_tables and
    * describe_table, so it can never run SQL.
@@ -6007,6 +6083,38 @@ export function createHost(options = {}) {
               existing: registry.datasources,
               ...(dbeaverRootsOf ? { roots: dbeaverRootsOf } : {}),
             })),
+          });
+        }
+        /* The SQL page's completion asks this on load, not per keystroke, so the
+           answer is the cached names of every source the page has ticked. No
+           database is opened: see `readCatalog`. A caller that names no source is
+           asking an incomplete question, which a 400 says; a tool error carried as
+           a 200 would read as "the answer is no". */
+        if (route === "/sql/catalog") {
+          const { searchParams } = new URL(request.url, "http://localhost");
+          const ids = [
+            ...new Set(
+              searchParams
+                .getAll("datasources")
+                .flatMap((value) => value.split(","))
+                .map((value) => trimmed(value))
+                .filter(Boolean),
+            ),
+          ];
+          if (!ids.length)
+            return sendJson(response, 400, {
+              ok: false,
+              error: "datasources is required",
+              hint: "name the sources the statement box is running on",
+            });
+          if (ids.length > CATALOG_FANOUT_CAP)
+            return sendJson(response, 400, {
+              ok: false,
+              error: `datasources: at most ${CATALOG_FANOUT_CAP} sources`,
+            });
+          return sendJson(response, 200, {
+            ok: true,
+            ...(await readCatalog(ids)),
           });
         }
         if (route === "/schema") {
@@ -6747,6 +6855,11 @@ export function createHost(options = {}) {
          Exposed so its whitelist can be asserted directly: while the Python
          server is down the forwarded arguments are unobservable over HTTP. */
       sqlArgsOf,
+      /* `/sql/catalog` answers from files a test can write, so the merge of a
+         source's several catalog files and the table cap are worth asserting on
+         the function itself: through the route they are one JSON blob, and a
+         fixture that changed the on-disk layout would look like a route bug. */
+      readCatalog,
     },
     dispose: async () => {
       if (typeof stopWatchingSessions === "function") stopWatchingSessions();
