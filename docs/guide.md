@@ -441,6 +441,29 @@ statement applies per shard, and `count(*)` comes back as one count per source, 
 total has to be added up outside the merge. See
 *[multi-source runs](reference.md#multi-source-runs)* for the whole contract.
 
+### Typing the statement
+
+The box completes as you type. After `from stock_` it offers table names out of the
+catalogue the panel has already cached; after `from stock_move sm where sm.` it offers
+that table's columns, with their types. Table names come from the cache and cost nothing
+— no source is asked while you type — while a column list is read from the database the
+first time a table is named, and then remembered for as long as the page is open. A
+table found in more than one source is one row that names them, the way the merged
+table's provenance column does, so the list does not look doubled.
+
+The list is drawn under the box rather than at the caret, so it never covers the line
+being typed. `↑`/`↓` move, `Enter` or `Tab` accepts, `Esc` closes, and `Ctrl+Space`
+opens it where nothing else would — which is also the way back to a list you dismissed
+a moment ago. While it is open `Enter` accepts instead of inserting a newline and `Tab`
+accepts instead of indenting; shut, both behave normally.
+
+A table whose columns cannot be read says so in the list and offers a retry, and the
+retry names the source it is asking. A source with nothing cached says that instead,
+and points at the Data sources page, which is what fills the cache. Neither is an empty
+list, because an empty list says "there is nothing to complete", which would be a
+different and wrong answer. A source with more tables than completion covers says how
+far it got rather than quietly stopping.
+
 ## The relations page
 
 The **Relations** page shows the join graph of one data source and the ways to fill
