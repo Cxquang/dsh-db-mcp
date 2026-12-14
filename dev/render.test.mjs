@@ -5388,6 +5388,65 @@ if (typeof SqlPanel !== 'function') {
     sqlSuggest({ text: 'select * from stock_move where i', caret: 32, catalog: suggestCatalog, columns: {}, forced: true }).items.length <= 12,
   )
   check('sql completion: the keyword list is not empty', SQL_KEYWORDS.length > 20, String(SQL_KEYWORDS.length))
+  /* A dot asks for a column, so a dot whose table the catalog has never heard of
+     must ask for nothing at all. Falling through to the table list would offer
+     `stock_move` after `x.` and insert `x.stock_move` where a column belongs.
+     An empty scope is not rare: a cold catalog, a CTE alias and a
+     schema-qualified alias all produce one. */
+  const unresolvedText = 'select * from nothing_here x where x.'
+  check(
+    'sql completion: the unresolved-qualifier fixture caret sits at the end of the box',
+    unresolvedText.length === 37,
+    String(unresolvedText.length),
+  )
+  const unresolved = sqlSuggest({ text: unresolvedText, caret: 37, catalog: suggestCatalog, columns: {} })
+  check(
+    'sql completion: a dot on an unknown table offers nothing',
+    unresolved.items.length === 0 && unresolved.open === false,
+    JSON.stringify({ items: unresolved.items.map((item) => item.kind + ':' + item.name), open: unresolved.open }),
+  )
+  /* `<= 12` alone passes even when nothing matches, so matching needs content
+     assertions: a needle that hits one column, and a word that cannot match. */
+  const matching = sqlSuggest({ text: 'select * from stock_move where i', caret: 32, catalog: suggestCatalog, columns: {} })
+  check(
+    'sql completion: the needle picks the column it matches',
+    matching.items.some((item) => item.kind === 'column' && item.name === 'id'),
+    JSON.stringify(matching.items.map((item) => item.kind + ':' + item.name)),
+  )
+  check(
+    'sql completion: a word that does not match is not offered',
+    !matching.items.some((item) => item.name === 'desc'),
+    JSON.stringify(matching.items.map((item) => item.name)),
+  )
+  /* The two checks above are not enough on their own: with `sqlRank` forced to
+     return 0 for everything, `id` still sorts first (rank 0, column kind) and
+     `desc` still falls outside the cap, so both would pass on a rank that never
+     rejects anything. `sku` is the discriminator — the needle `i` is not in it,
+     so a working rank drops it, and a broken one keeps it. */
+  check(
+    'sql completion: a column the needle misses is dropped, not merely outranked',
+    !matching.items.some((item) => item.kind === 'column' && item.name === 'sku'),
+    JSON.stringify(matching.items.map((item) => item.kind + ':' + item.name)),
+  )
+  /* The keyword branch on its own: `wh` matches `where` by prefix and nothing
+     else, and a table name is not a thing that follows a table. */
+  const keywordText = 'select * from stock_move wh'
+  check(
+    'sql completion: the keyword fixture caret sits at the end of the box',
+    keywordText.length === 27,
+    String(keywordText.length),
+  )
+  const keywordHit = sqlSuggest({ text: keywordText, caret: 27, catalog: suggestCatalog, columns: {} })
+  check(
+    'sql completion: a typed word offers the keyword it starts',
+    keywordHit.items.some((item) => item.kind === 'keyword' && item.name === 'where'),
+    JSON.stringify(keywordHit.items.map((item) => item.kind + ':' + item.name)),
+  )
+  check(
+    'sql completion: a typed word after a table offers no table names',
+    !keywordHit.items.some((item) => item.kind === 'table'),
+    JSON.stringify(keywordHit.items.map((item) => item.kind + ':' + item.name)),
+  )
 
   const sortTree = render('sql page sorted', () =>
     SqlPanel({

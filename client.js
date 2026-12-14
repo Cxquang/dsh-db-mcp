@@ -6753,7 +6753,7 @@ window.__ModuleLoader__.load({
             push({ kind: 'keyword', name: word, detail: '', insert: word, start: at.start, end: at.end, rank })
           }
         }
-      } else {
+      } else if (!at.qualifier) {
         for (const id of Object.keys(sourcesOf)) {
           const listed = Array.isArray(sourcesOf[id] && sourcesOf[id].tables) ? sourcesOf[id].tables : []
           for (const entry of listed) {
