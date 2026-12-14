@@ -5248,6 +5248,147 @@ if (typeof SqlPanel !== 'function') {
     JSON.stringify(sqlResolvable(sqlScope('from stock_move'), null)),
   )
 
+  /* What the dropdown offers: the word at the caret ranked against tables,
+     columns and keywords, and the tables whose columns are still missing named
+     as `needs` so the page — the only thing here allowed to fetch — knows what
+     to ask for. All of it pure, so every branch is checkable without a browser. */
+  const { sqlRank, sqlSuggest, SQL_KEYWORDS } = mod.__test
+
+  check('sql completion: a prefix outranks a substring', sqlRank('st', 'stock_move') === 0 && sqlRank('ock', 'stock_move') === 1)
+  check('sql completion: no hit is null', sqlRank('zzz', 'stock_move') === null)
+  check('sql completion: matching ignores case', sqlRank('ST', 'stock_move') === 0 && sqlRank('st', 'STOCK_MOVE') === 0)
+
+  const suggestCatalog = {
+    sources: {
+      'shard-a': { tables: [{ name: 'stock_move', columns: { id: 'bigint', sku: 'text' } }, { name: 'customer', columns: {} }] },
+      'shard-b': { tables: [{ name: 'stock_move', columns: {} }] },
+    },
+  }
+  /* A half-typed table name offers the table and nothing else, and asks for no
+     columns at all: the word is not a table yet. */
+  const typing = sqlSuggest({ text: 'select * from stock_', caret: 20, catalog: suggestCatalog, columns: {} })
+  check(
+    'sql completion: a half-typed name offers the table',
+    typing.items.length === 1 && typing.items[0].kind === 'table' && typing.items[0].name === 'stock_move',
+    JSON.stringify(typing.items),
+  )
+  check(
+    'sql completion: a half-typed name asks for no columns',
+    typing.needs.length === 0,
+    JSON.stringify(typing.needs),
+  )
+  check(
+    'sql completion: a table says which sources hold it',
+    typing.items[0].detail === 'shard-a, shard-b',
+    typing.items[0].detail,
+  )
+  /* The column case the whole feature exists for. `sm.` narrows to one table, and
+     the answer replaces only what follows the dot. */
+  const dotted = sqlSuggest({
+    text: 'select * from stock_move sm where sm.',
+    caret: 37,
+    catalog: suggestCatalog,
+    columns: {},
+  })
+  check(
+    'sql completion: an alias dot offers that table\u2019s columns',
+    dotted.items.length === 2 && dotted.items.every((item) => item.kind === 'column'),
+    JSON.stringify(dotted.items.map((item) => item.name)),
+  )
+  check(
+    'sql completion: a column after a dot inserts without the alias',
+    dotted.items.every((item) => item.insert === item.name && item.start === 37 && item.end === 37),
+    JSON.stringify(dotted.items.map((item) => item.insert)),
+  )
+  check(
+    'sql completion: a column carries its type',
+    dotted.items.some((item) => item.name === 'id' && item.detail === 'bigint'),
+    JSON.stringify(dotted.items.map((item) => `${item.name}:${item.detail}`)),
+  )
+  /* No alias, no dot: the column is written with its table's alias so the
+     statement stays valid once two tables are joined. */
+  const bare = sqlSuggest({ text: 'select * from stock_move where ', caret: 31, catalog: suggestCatalog, columns: {} })
+  check(
+    'sql completion: a bare column is qualified by its alias',
+    bare.items.some((item) => item.kind === 'column' && item.name === 'id' && item.insert === 'id'),
+    JSON.stringify(bare.items.map((item) => item.insert)),
+  )
+  /* The check above is named for the alias branch but `from stock_move` has no
+     alias, so it pins the no-alias fallback instead. This one pins what the name
+     promises: an aliased table in scope writes its columns as `alias.name`. */
+  const aliasedText = 'select * from stock_move sm where '
+  check(
+    'sql completion: the aliased fixture caret sits at the end of the box',
+    aliasedText.length === 34,
+    String(aliasedText.length),
+  )
+  const aliased = sqlSuggest({ text: aliasedText, caret: 34, catalog: suggestCatalog, columns: {} })
+  check(
+    'sql completion: a bare column of an aliased table is qualified by the alias',
+    aliased.items.some((item) => item.kind === 'column' && item.name === 'id' && item.insert === 'sm.id'),
+    JSON.stringify(aliased.items.map((item) => item.insert)),
+  )
+  check(
+    'sql completion: after a table, keywords come too',
+    bare.items.some((item) => item.kind === 'keyword'),
+    JSON.stringify(bare.items.map((item) => item.kind)),
+  )
+  check(
+    'sql completion: after a table, no table names are offered',
+    !bare.items.some((item) => item.kind === 'table'),
+    JSON.stringify(bare.items.map((item) => item.kind)),
+  )
+  /* A table whose columns are on disk needs no request; one whose columns are
+     nowhere is requested exactly once, and says so while it waits. */
+  const cold = sqlSuggest({ text: 'select * from customer where ', caret: 29, catalog: suggestCatalog, columns: {} })
+  check(
+    'sql completion: a table with no columns is asked for',
+    cold.needs.length === 1 && cold.needs[0].source === 'shard-a' && cold.needs[0].table === 'customer',
+    JSON.stringify(cold.needs),
+  )
+  const waiting = sqlSuggest({
+    text: 'select * from customer where ',
+    caret: 29,
+    catalog: suggestCatalog,
+    columns: { 'shard-a\u0000customer': { loading: true } },
+  })
+  check(
+    'sql completion: a table being read is not asked for twice',
+    waiting.needs.length === 0,
+    JSON.stringify(waiting.needs),
+  )
+  check(
+    'sql completion: a table being read says it is being read',
+    waiting.notes.length === 1 && waiting.notes[0].kind === 'loading' && waiting.notes[0].table === 'customer',
+    JSON.stringify(waiting.notes),
+  )
+  const broken = sqlSuggest({
+    text: 'select * from customer where ',
+    caret: 29,
+    catalog: suggestCatalog,
+    columns: { 'shard-a\u0000customer': { error: 'connection refused' } },
+  })
+  check(
+    'sql completion: a failed read is a note, not silence',
+    broken.notes.length === 1 && broken.notes[0].kind === 'error' && broken.notes[0].source === 'shard-a',
+    JSON.stringify(broken.notes),
+  )
+  check('sql completion: a failed read is not retried on its own', broken.needs.length === 0, JSON.stringify(broken.needs))
+  /* Nothing typed, nothing in scope: the reader gets the vocabulary. */
+  const empty = sqlSuggest({ text: '', caret: 0, catalog: suggestCatalog, columns: {} })
+  check('sql completion: an empty box stays shut', empty.open === false, JSON.stringify(empty.items))
+  const forced = sqlSuggest({ text: '', caret: 0, catalog: suggestCatalog, columns: {}, forced: true })
+  check(
+    'sql completion: Ctrl+Space opens it on an empty box',
+    forced.open === true && forced.items.some((item) => item.kind === 'keyword') && forced.items.some((item) => item.kind === 'table'),
+    JSON.stringify(forced.items.map((item) => item.kind)),
+  )
+  check(
+    'sql completion: the list is capped at twelve',
+    sqlSuggest({ text: 'select * from stock_move where i', caret: 32, catalog: suggestCatalog, columns: {}, forced: true }).items.length <= 12,
+  )
+  check('sql completion: the keyword list is not empty', SQL_KEYWORDS.length > 20, String(SQL_KEYWORDS.length))
+
   const sortTree = render('sql page sorted', () =>
     SqlPanel({
       t,

@@ -1103,6 +1103,173 @@
       return out
     }
 
+    /* The vocabulary a bare statement needs. Not every SQL word — a list nobody
+       reads is worse than none — but enough that `select`/`from`/`where` never
+       have to be spelled from memory. */
+    const SQL_KEYWORDS = [
+      'select', 'from', 'where', 'group by', 'order by', 'having', 'limit', 'offset',
+      'join', 'inner join', 'left join', 'right join', 'full join', 'cross join', 'on', 'using',
+      'as', 'and', 'or', 'not', 'null', 'is', 'in', 'like', 'between', 'distinct',
+      'count', 'sum', 'avg', 'min', 'max', 'coalesce', 'cast',
+      'union', 'union all', 'insert into', 'update', 'set', 'delete from', 'values',
+      'case', 'when', 'then', 'else', 'end', 'asc', 'desc',
+    ]
+
+    function sqlRank(needle, name) {
+      const wanted = String(needle || '').toLowerCase()
+      const haystack = String(name || '').toLowerCase()
+      if (!wanted) return 0
+      if (haystack.startsWith(wanted)) return 0
+      if (haystack.includes(wanted)) return 1
+      return null
+    }
+
+    /* Everything the dropdown shows, decided without touching the network.
+       Three questions, in this order: which table is the caret talking about,
+       what can be offered for it, and what is still missing before it can be.
+       The missing part comes back as `needs` so the page — the only thing here
+       allowed to fetch — knows exactly what to ask for, and nothing asks for a
+       table the catalogue has never heard of. */
+    const SQL_SUGGEST_CAP = 12
+    const SQL_KIND_ORDER = { column: 0, table: 1, keyword: 2 }
+    function sqlSuggest(input) {
+      const text = String((input && input.text) || '')
+      const caret = Math.max(0, Math.min(text.length, Number(input && input.caret) || 0))
+      const catalog = (input && input.catalog) || null
+      const columns = (input && input.columns) || {}
+      const at = sqlWordAt(text, caret)
+      const scope = sqlResolvable(sqlScope(text.slice(0, caret)), catalog)
+      const sourcesOf = catalog && catalog.sources && typeof catalog.sources === 'object' ? catalog.sources : {}
+      /* The table the caret is inside: the qualifier names it, and with no
+         qualifier every table in scope shares the list. */
+      const target = at.qualifier
+        ? scope.find(
+            (entry) =>
+              entry.alias.toLowerCase() === at.qualifier.toLowerCase() ||
+              entry.name.toLowerCase() === at.qualifier.toLowerCase(),
+          ) || null
+        : null
+      const tables = target ? [target] : at.qualifier ? [] : scope
+      const items = []
+      const notes = []
+      const needs = []
+      const seen = new Set()
+      const push = (item) => {
+        if (seen.has(item.kind + '\u0000' + item.name)) return
+        seen.add(item.kind + '\u0000' + item.name)
+        items.push(item)
+      }
+      if (tables.length) {
+        for (const table of tables) {
+          const perSource = []
+          for (const id of table.sources) {
+            const listed = sourcesOf[id] && Array.isArray(sourcesOf[id].tables) ? sourcesOf[id].tables : []
+            const fromDisk = listed.find((entry) => String((entry && entry.name) || '') === table.name)
+            const disk = fromDisk && fromDisk.columns && typeof fromDisk.columns === 'object' ? fromDisk.columns : null
+            const key = id + '\u0000' + table.name
+            const held = columns[key] || null
+            if (held && held.error) {
+              /* A failed refresh with usable columns on disk is not worth a red
+                 line: the columns are there, and the reader is mid-sentence. */
+              if (disk && Object.keys(disk).length) perSource.push({ id, columns: disk })
+              else notes.push({ kind: 'error', source: id, table: table.name })
+              continue
+            }
+            if (held && held.columns) {
+              perSource.push({ id, columns: held.columns })
+              continue
+            }
+            if (disk && Object.keys(disk).length) {
+              perSource.push({ id, columns: disk })
+              continue
+            }
+            if (held && held.loading) {
+              notes.push({ kind: 'loading', source: id, table: table.name })
+              continue
+            }
+            needs.push({ source: id, table: table.name })
+            notes.push({ kind: 'loading', source: id, table: table.name })
+          }
+          for (const entry of perSource) {
+            const held = entry.columns && typeof entry.columns === 'object' ? entry.columns : {}
+            for (const name of Object.keys(held)) {
+              const rank = sqlRank(at.word, name)
+              if (rank === null) continue
+              push({
+                kind: 'column',
+                name,
+                detail: String(held[name] || ''),
+                insert: at.qualifier ? name : table.alias ? table.alias + '.' + name : name,
+                start: at.start,
+                end: at.end,
+                rank,
+              })
+            }
+          }
+        }
+        /* After a dot only a column can follow: a qualified keyword is not a
+           statement, and offering one is how a list stops being believed. */
+        if (!at.qualifier) {
+          for (const word of SQL_KEYWORDS) {
+            const rank = sqlRank(at.word, word)
+            if (rank === null) continue
+            push({ kind: 'keyword', name: word, detail: '', insert: word, start: at.start, end: at.end, rank })
+          }
+        }
+      } else {
+        for (const id of Object.keys(sourcesOf)) {
+          const listed = Array.isArray(sourcesOf[id] && sourcesOf[id].tables) ? sourcesOf[id].tables : []
+          for (const entry of listed) {
+            const name = String((entry && entry.name) || '')
+            const rank = sqlRank(at.word, name)
+            if (rank === null) continue
+            push({ kind: 'table', name, detail: '', insert: name, start: at.start, end: at.end, rank })
+          }
+          if (sourcesOf[id] && sourcesOf[id].missing) notes.push({ kind: 'cold', source: id, table: '' })
+          if (sourcesOf[id] && sourcesOf[id].truncated) notes.push({ kind: 'truncated', source: id, table: '' })
+        }
+        for (const word of SQL_KEYWORDS) {
+          const rank = sqlRank(at.word, word)
+          if (rank === null) continue
+          push({ kind: 'keyword', name: word, detail: '', insert: word, start: at.start, end: at.end, rank })
+        }
+      }
+      /* The same table in two sources is one row that names both, exactly like
+         the merged table's provenance column: the reader should not have to
+         guess which shard a column came from, and two identical rows is a list
+         that looks broken. */
+      /* `push` already collapsed a table found in two sources, so the list
+         arrives deduplicated; what is left is naming the sources on each row. */
+      const folded = items
+      for (const item of folded) {
+        if (item.kind !== 'table') continue
+        const holding = Object.keys(sourcesOf).filter((id) => {
+          const listed = Array.isArray(sourcesOf[id] && sourcesOf[id].tables) ? sourcesOf[id].tables : []
+          return listed.some((entry) => String((entry && entry.name) || '') === item.name)
+        })
+        item.detail = holding.join(', ')
+      }
+      /* Rank first, then kind, then name. Without the kind step a bare
+         trailing space sorts alphabetically and fills all twelve rows with
+         and/as/asc — the columns the reader wanted never make the cut. */
+      folded.sort(
+        (one, other) =>
+          one.rank - other.rank ||
+          SQL_KIND_ORDER[one.kind] - SQL_KIND_ORDER[other.kind] ||
+          (one.name < other.name ? -1 : one.name > other.name ? 1 : 0),
+      )
+      const kept = folded.slice(0, SQL_SUGGEST_CAP).map((item) => {
+        const { rank, sources, ...rest } = item
+        return rest
+      })
+      const word = at.word
+      const forced = input && input.forced === true
+      const triggered =
+        forced || word.length >= 1 || at.qualifier !== '' || (tables.length > 0 && /\s$/.test(text.slice(0, caret)))
+      const open = triggered && (kept.length > 0 || notes.length > 0)
+      return { open, items: kept, notes, needs, word, start: at.start, end: at.end }
+    }
+
     /**
      * The one page in the panel that takes a written statement.
      *
@@ -12129,6 +12296,10 @@ function groupTables(tables) {
         sqlScope,
         sqlResolvable,
         sqlBlankLiterals,
+        /* What the dropdown offers, and the vocabulary it offers from. */
+        sqlRank,
+        sqlSuggest,
+        SQL_KEYWORDS,
         /* The merged table's ordering and its filtered view — pure functions, so
            the rules are testable without a browser. */
         sqlCompare,
