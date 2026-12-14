@@ -5951,6 +5951,183 @@ if (typeof SqlPanel !== 'function') {
     namedSource.shown === 1 && namedSource.order[0] === 1,
     JSON.stringify(namedSource),
   )
+
+  const { SqlSuggest } = mod.__test
+  const suggestItems = [
+    { kind: 'column', name: 'id', detail: 'bigint', insert: 'sm.id', start: 30, end: 30 },
+    { kind: 'column', name: 'sku', detail: 'text', insert: 'sm.sku', start: 30, end: 30 },
+  ]
+  const openTree = sqlPaint('suggest open', {
+    t,
+    sources: shards,
+    statement: 'select * from stock_move sm where sm.',
+    suggestOpen: true,
+    suggestItems,
+    suggestIndex: 1,
+  })
+  check(
+    'sql page: an open completion draws every candidate',
+    openTree && texts(openTree).includes('id') && texts(openTree).includes('sku'),
+    openTree ? texts(openTree).join('|') : 'no tree',
+  )
+  check(
+    'sql page: a candidate shows its type',
+    openTree && texts(openTree).includes('bigint'),
+    openTree ? texts(openTree).join('|') : 'no tree',
+  )
+  check(
+    'sql page: the highlighted candidate is the one marked',
+    openTree &&
+      collect(openTree, (node) => /is-active/.test(String(node.props.className || ''))).length === 1 &&
+      /is-active/.test(String((collect(openTree, (node) => /dbmcp-sql-suggest-item/.test(String(node.props.className || '')))[1] || { props: {} }).props.className)),
+  )
+  check(
+    'sql page: the completion is a listbox for a screen reader',
+    openTree && collect(openTree, (node) => node.props.role === 'listbox').length === 1 &&
+      collect(openTree, (node) => node.props.role === 'option').length === 2,
+  )
+  check(
+    'sql page: a shut completion draws nothing',
+    sqlPaint('suggest shut', { t, sources: shards, suggestOpen: false, suggestItems }) &&
+      !texts(sqlPaint('suggest shut', { t, sources: shards, suggestOpen: false, suggestItems })).includes('bigint'),
+  )
+  /* The three states a candidate list can be missing from. Each is a line of its
+     own, and none of them is an empty list: an empty list reads as "there is
+     nothing here", which is the one thing these are not. */
+  const loadingTree = sqlPaint('suggest loading', {
+    t,
+    sources: shards,
+    statement: 'select * from customer where ',
+    suggestOpen: true,
+    suggestItems: [],
+    suggestNotes: [{ kind: 'loading', source: 'shard-a', table: 'customer' }],
+  })
+  check(
+    'sql page: a table being read says so in the list',
+    loadingTree && texts(loadingTree).includes('sql.suggestLoading'),
+    loadingTree ? texts(loadingTree).join('|') : 'no tree',
+  )
+  const errorTree = sqlPaint('suggest error', {
+    t,
+    sources: shards,
+    statement: 'select * from customer where ',
+    suggestOpen: true,
+    suggestItems: [],
+    suggestNotes: [{ kind: 'error', source: 'shard-a', table: 'customer' }],
+  })
+  check(
+    'sql page: a failed read says so, with a retry',
+    errorTree && texts(errorTree).includes('sql.suggestError') &&
+      collect(errorTree, (node) => node.type === 'button' && texts(node).includes('sql.suggestRetry')).length === 1,
+    errorTree ? texts(errorTree).join('|') : 'no tree',
+  )
+  check(
+    'sql page: a status line is not a candidate',
+    errorTree && collect(errorTree, (node) => node.props.role === 'option').length === 0,
+    errorTree ? String(collect(errorTree, (node) => node.props.role === 'option').length) : 'no tree',
+  )
+  const coldTree = sqlPaint('suggest cold', {
+    t,
+    sources: shards,
+    statement: 'sel',
+    suggestOpen: true,
+    suggestItems: [{ kind: 'keyword', name: 'select', detail: '', insert: 'select', start: 0, end: 3 }],
+    suggestNotes: [{ kind: 'cold', source: 'shard-b', table: '' }],
+  })
+  check(
+    'sql page: a source with no cached table names says so',
+    coldTree && texts(coldTree).includes('sql.suggestCold'),
+    coldTree ? texts(coldTree).join('|') : 'no tree',
+  )
+  /* The keys. Written as a structural check on the handler the panel installs,
+     because the stub React never fires an event: the panel must decide all six
+     before it hands anything to the page. */
+  const keyed = sqlPaint('suggest keys', { t, sources: shards, suggestOpen: true, suggestItems })
+  const boxed = collect(keyed, (node) => node.type === 'textarea')[0] || { props: {} }
+  const keySource = String(boxed.props.onKeyDown)
+  check(
+    'sql page: Escape closes the completion',
+    /onDismiss\(\)/.test(keySource) && /Escape/.test(keySource),
+    keySource,
+  )
+  check(
+    'sql page: the arrows move the highlight and wrap',
+    /ArrowDown/.test(keySource) && /ArrowUp/.test(keySource) && /%/.test(keySource),
+    keySource,
+  )
+  check(
+    'sql page: Enter and Tab accept the highlight, and do not otherwise fire',
+    /onAccept\(/.test(keySource) && /preventDefault/.test(keySource) && /'Tab'/.test(keySource),
+    keySource,
+  )
+  /* A Chinese reader typing pinyin gets `isComposing` on every candidate Enter.
+     Taking that key would insert a table name into the middle of a word. */
+  check(
+    'sql page: an IME composition keeps every key',
+    /isComposing/.test(keySource) && /return/.test(keySource),
+    keySource,
+  )
+  check(
+    'sql page: Ctrl+Enter runs even while the list is open',
+    /ctrlKey/.test(keySource) && /onRun\(\)/.test(keySource),
+    keySource,
+  )
+  check(
+    'sql page: Ctrl+Space opens the list',
+    /ctrlKey/.test(keySource) && /onForce\(\)/.test(keySource),
+    keySource,
+  )
+  /* A list can be open with only notes in it — a loading or failed read has no
+     candidate to accept. The guard is the exact statement below; no other branch
+     in the handler spells `length === 0`, so deleting it fails this even if the
+     rest of the handler still compiles. */
+  {
+    const loadingBox = loadingTree ? collect(loadingTree, (node) => node.type === 'textarea')[0] || { props: {} } : { props: {} }
+    const guardSource = String(loadingBox.props.onKeyDown)
+    check(
+      'sql page: an empty candidate list leaves the typing keys to the box',
+      /if \(suggestItems\.length === 0\) return/.test(guardSource),
+      guardSource,
+    )
+  }
+  /* The guard by behaviour: with no candidates the arrows, Enter and Tab must
+     not be taken from the multi-line box, while Escape still dismisses. */
+  {
+    let dismissed = 0
+    let accepted = 0
+    let stepped = 0
+    let prevents = 0
+    const emptyTree = sqlPaint('suggest empty keys', {
+      t,
+      sources: shards,
+      suggestOpen: true,
+      suggestItems: [],
+      suggestNotes: [{ kind: 'loading', source: 'shard-a', table: 'customer' }],
+      onDismiss: () => { dismissed += 1 },
+      onAccept: () => { accepted += 1 },
+      onSuggestIndex: () => { stepped += 1 },
+    })
+    const emptyBox = emptyTree ? collect(emptyTree, (node) => node.type === 'textarea')[0] : null
+    const emptyPress = emptyBox && typeof emptyBox.props.onKeyDown === 'function' ? emptyBox.props.onKeyDown : null
+    const emptyKey = (key) => ({ key, preventDefault: () => { prevents += 1 } })
+    if (emptyPress) {
+      emptyPress(emptyKey('ArrowDown'))
+      emptyPress(emptyKey('ArrowUp'))
+      emptyPress(emptyKey('Enter'))
+      emptyPress(emptyKey('Tab'))
+    }
+    const beforeEscape = { accepted, stepped, prevents }
+    if (emptyPress) emptyPress(emptyKey('Escape'))
+    check(
+      'sql page: with no candidates the arrows, Enter and Tab do nothing, Escape still closes',
+      beforeEscape.accepted === 0 &&
+        beforeEscape.stepped === 0 &&
+        beforeEscape.prevents === 0 &&
+        dismissed === 1 &&
+        prevents === 1,
+      `${JSON.stringify(beforeEscape)} / dismissed ${dismissed}, prevents ${prevents}`,
+    )
+  }
 }
 
 // the component's own header still took a min-height plus a bottom margin when

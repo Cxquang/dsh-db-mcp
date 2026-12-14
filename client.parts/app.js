@@ -1270,6 +1270,91 @@
       return { open, items: kept, notes, needs, word, start: at.start, end: at.end }
     }
 
+    /* The candidate list. Presentational like its parent: which candidates
+       exist, and which one is highlighted, are both props. It draws three
+       kinds of row and only one of them can be chosen — a loading line, a
+       failed line with a retry, and a note about a source with nothing cached
+       are all things the reader needs to see and none of them is a thing to
+       accept, so they sit outside the option list and the arrows step over
+       them. */
+    function SqlSuggest(props) {
+      const t = props.t
+      const items = Array.isArray(props.items) ? props.items : []
+      const notes = Array.isArray(props.notes) ? props.notes : []
+      const index = Number(props.index) || 0
+      const onAccept = props.onAccept || ignoreSql
+      const onRetry = props.onRetry || ignoreSql
+      /* The click lands on the list, which takes the focus out of the box, which
+         closes the list — so the press is taken on `mousedown` and the default
+         (the focus change) is cancelled. */
+      const take = (item) => (event) => {
+        if (event && event.preventDefault) event.preventDefault()
+        onAccept(item)
+      }
+      return h(
+        'div',
+        { className: 'dbmcp-sql-suggest', role: 'presentation' },
+        items.length
+          ? h(
+              'ul',
+              { className: 'dbmcp-sql-suggest-list', role: 'listbox', 'aria-label': t('sql.suggestLabel') },
+              items.map((item, at) =>
+                h(
+                  'li',
+                  {
+                    key: String(item.kind) + ':' + String(item.name) + ':' + String(at),
+                    className: 'dbmcp-sql-suggest-item' + (at === index ? ' is-active' : ''),
+                    role: 'option',
+                    'aria-selected': at === index,
+                    onMouseDown: take(item),
+                  },
+                  h('span', { className: 'dbmcp-sql-suggest-name' }, String(item.name)),
+                  item.detail ? h('span', { className: 'dbmcp-hint' }, String(item.detail)) : null,
+                ),
+              ),
+            )
+          : null,
+        notes.map((note, at) => {
+          const key = String(note.kind) + ':' + String(note.source) + ':' + String(note.table) + ':' + String(at)
+          if (note.kind === 'error')
+            return h(
+              'p',
+              { key, className: 'dbmcp-hint dbmcp-edge-error dbmcp-sql-suggest-note' },
+              fmt(t('sql.suggestError'), { source: String(note.source), table: String(note.table) }),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'dbmcp-btn is-small is-plain',
+                  onMouseDown: (event) => {
+                    if (event && event.preventDefault) event.preventDefault()
+                    onRetry(String(note.source), String(note.table))
+                  },
+                },
+                t('sql.suggestRetry'),
+              ),
+            )
+          if (note.kind === 'cold')
+            return h(
+              'p',
+              { key, className: 'dbmcp-hint dbmcp-sql-suggest-note' },
+              fmt(t('sql.suggestCold'), { source: String(note.source) }),
+            )
+          if (note.kind === 'truncated')
+            return h(
+              'p',
+              { key, className: 'dbmcp-hint dbmcp-sql-suggest-note' },
+              fmt(t('sql.suggestTruncated'), { source: String(note.source) }),
+            )
+          return h(
+            'p',
+            { key, className: 'dbmcp-hint dbmcp-sql-suggest-note' },
+            fmt(t('sql.suggestLoading'), { table: String(note.table) }),
+          )
+        }),
+      )
+    }
+
     /**
      * The one page in the panel that takes a written statement.
      *
@@ -1342,6 +1427,23 @@
          view of a list, not a per-row decision like the cards. */
       const pickFolded = props.pickFolded === true
       const onPickFold = props.onPickFold || ignoreSql
+      /* The completion arrives as data: which candidates, which is highlighted,
+         and whether the list is open are all decided by the page. The panel
+         only turns keys into those decisions, and it owns no state to do it. */
+      const suggestItems = Array.isArray(props.suggestItems) ? props.suggestItems : []
+      const suggestNotes = Array.isArray(props.suggestNotes) ? props.suggestNotes : []
+      const suggestOpen = props.suggestOpen === true && (suggestItems.length > 0 || suggestNotes.length > 0)
+      const suggestIndex = Math.max(0, Math.min(suggestItems.length - 1, Number(props.suggestIndex) || 0))
+      const onCaret = props.onCaret || ignoreSql
+      const onSuggestIndex = props.onSuggestIndex || ignoreSql
+      const onDismiss = props.onDismiss || ignoreSql
+      const onForce = props.onForce || ignoreSql
+      const onAccept = props.onAccept || ignoreSql
+      const onRetryColumns = props.onRetryColumns || ignoreSql
+      const reportCaret = (event) => {
+        const target = event && event.target
+        if (target && typeof target.selectionStart === 'number') onCaret(target.selectionStart)
+      }
       const pickRows = pickFolded ? shownSources.filter((source) => ticked.includes(source.id)) : shownSources
       /* Folding with nothing ticked would leave an empty box and no row left to
          tick, which reads as a bug rather than as a fold. */
@@ -1580,22 +1682,70 @@
           'label',
           { className: 'dbmcp-cell' },
           h('span', { className: 'dbmcp-label' }, t('sql.statement')),
-          h('textarea', {
-            className: 'dbmcp-input dbmcp-sql-text',
-            value: statement,
-            spellCheck: false,
-            placeholder: t('sql.placeholder'),
-            disabled: busy,
-            onChange: (event) => onChange(event.target.value),
-            onKeyDown: (event) => {
-              /* Ctrl+Enter runs without leaving the box. A statement is multi-line,
-                 so bare Enter must keep inserting a newline. */
-              if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
-                event.preventDefault()
-                onRun()
-              }
-            },
-          }),
+          h(
+            'div',
+            { className: 'dbmcp-sql-box' },
+            h('textarea', {
+              className: 'dbmcp-input dbmcp-sql-text',
+              value: statement,
+              spellCheck: false,
+              placeholder: t('sql.placeholder'),
+              disabled: busy,
+              onChange: (event) => {
+                onChange(event.target.value)
+                reportCaret(event)
+              },
+              onSelect: reportCaret,
+              onClick: reportCaret,
+              onKeyDown: (event) => {
+                /* An IME is mid-word: its Enter commits a candidate, its arrows
+                   pick one, and taking any of them would drop a table name into
+                   a half-typed pinyin. Nothing below runs until it is done. */
+                if (event.isComposing) return
+                if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+                  event.preventDefault()
+                  onRun()
+                  return
+                }
+                if (event.ctrlKey && event.key === ' ') {
+                  event.preventDefault()
+                  onForce()
+                  return
+                }
+                if (!suggestOpen) return
+                if (event.key === 'Escape') {
+                  event.preventDefault()
+                  onDismiss()
+                  return
+                }
+                /* Only candidates are accepted, moved between and tabbed over: a
+                   list that is open with nothing but a status line has nothing to
+                   accept, so Enter keeps inserting a newline in the multi-line
+                   box and Tab keeps indenting. */
+                if (suggestItems.length === 0) return
+                if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                  event.preventDefault()
+                  const step = event.key === 'ArrowDown' ? 1 : -1
+                  onSuggestIndex((suggestIndex + step + suggestItems.length) % suggestItems.length)
+                  return
+                }
+                if (event.key === 'Enter' || event.key === 'Tab') {
+                  event.preventDefault()
+                  onAccept(suggestItems[suggestIndex])
+                }
+              },
+            }),
+            suggestOpen
+              ? h(SqlSuggest, {
+                  t,
+                  items: suggestItems,
+                  notes: suggestNotes,
+                  index: suggestIndex,
+                  onAccept,
+                  onRetry: onRetryColumns,
+                })
+              : null,
+          ),
         ),
         h(
           'label',
@@ -12286,6 +12436,7 @@ function groupTables(tables) {
         Breadcrumbs,
         MainPanel,
         SqlPanel,
+        SqlSuggest,
         /* The ticked list narrowed to the sources that still exist. */
         sqlTargetsFor,
         /* The typed row cap made safe for the wire. */

@@ -2720,6 +2720,54 @@
         white-space: pre-wrap;
         overflow: auto;
       }
+      /* The completion hangs under the box rather than floating at the caret:
+         measuring the caret needs a hidden mirror element, and a list pinned to
+         the box is read the same way and never lands off-screen. */
+      .dbmcp-sql-box {
+        position: relative;
+      }
+      .dbmcp-sql-suggest {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 100%;
+        z-index: 30;
+        margin-top: 4px;
+        max-height: 220px;
+        overflow: auto;
+        padding: 4px;
+        border: 1px solid var(--dsw-alias-border-l2);
+        border-radius: 8px;
+        background: var(--dsw-alias-bg-layer-2);
+        box-shadow: 0 8px 24px color-mix(in srgb, #000 22%, transparent);
+      }
+      .dbmcp-sql-suggest-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .dbmcp-sql-suggest-item {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 3px 8px;
+        border-radius: 6px;
+        font-size: 12.5px;
+        cursor: pointer;
+      }
+      .dbmcp-sql-suggest-item.is-active {
+        background: color-mix(in srgb, var(--dsw-alias-brand-primary) 14%, transparent);
+      }
+      .dbmcp-sql-suggest-name {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+      .dbmcp-sql-suggest-note {
+        margin: 4px 8px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
       /* The SQL page draws two kinds of table — the merged answer and, when no
          merge could be built, one per source — and they are the same table seen
          twice: same columns, same rows, same job. One rule covers both so a
