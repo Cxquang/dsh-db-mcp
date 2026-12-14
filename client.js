@@ -6502,7 +6502,7 @@ window.__ModuleLoader__.load({
      */
     function sqlWordAt(text, caret) {
       const source = String(text === null || text === undefined ? '' : text)
-      const at = Math.max(0, Math.min(source.length, Number(caret) || 0))
+      const at = Math.max(0, Math.min(source.length, Math.floor(Number(caret) || 0)))
       const wordChar = /[A-Za-z0-9_$]/
       let start = at
       while (start > 0 && wordChar.test(source[start - 1])) start -= 1
@@ -6611,7 +6611,7 @@ window.__ModuleLoader__.load({
       if (!ids.length) return []
       const out = []
       for (const entry of Array.isArray(scope) ? scope : []) {
-        const wanted = String(entry.name || '').toLowerCase()
+        const wanted = String((entry && entry.name) || '').toLowerCase()
         if (!wanted) continue
         const holding = ids.filter((id) => {
           const tables = sources[id] && Array.isArray(sources[id].tables) ? sources[id].tables : []

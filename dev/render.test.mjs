@@ -5133,6 +5133,16 @@ if (typeof SqlPanel !== 'function') {
     sqlWordAt('select sel from t', 10).word === 'sel' && sqlWordAt('select sel from t', 10).end === 10,
     JSON.stringify(sqlWordAt('select sel from t', 10)),
   )
+  /* The caret really is inside `sel` here (after the `s`): `word` is the
+     prefix before it, and `end` runs on past the caret to the end of the word.
+     Without the forward scan this would still read `end === 8` and accept the
+     completion over half a word. */
+  check(
+    'sql completion: a caret in the middle of a word reports the whole word as its end',
+    JSON.stringify(sqlWordAt('select sel from t', 8)) ===
+      JSON.stringify({ word: 's', start: 7, end: 10, qualifier: '' }),
+    JSON.stringify(sqlWordAt('select sel from t', 8)),
+  )
   check(
     'sql completion: an alias dot is reported as the qualifier',
     JSON.stringify(sqlWordAt('from stock_move sm where sm.id', 30)) ===
@@ -5209,6 +5219,28 @@ if (typeof SqlPanel !== 'function') {
     'sql completion: matching a table name ignores case',
     sqlResolvable(sqlScope('from customer'), scopeCatalog).length === 1,
     JSON.stringify(sqlResolvable(sqlScope('from customer'), scopeCatalog)),
+  )
+  /* The catalog's own spelling is what the reader sees offered in `from
+     customer`, not the lower-case word they typed. */
+  check(
+    'sql completion: the resolved name keeps the catalog spelling',
+    sqlResolvable(sqlScope('from customer'), scopeCatalog)[0].name === 'Customer',
+    JSON.stringify(sqlResolvable(sqlScope('from customer'), scopeCatalog)),
+  )
+  /* A scope is whatever the caller hands over, so a hole in the array must be
+     skipped rather than throw out of a function whose contract is "safe for
+     any input". */
+  let nullEntrySafe = true
+  let nullEntryOut = null
+  try {
+    nullEntryOut = sqlResolvable([null], scopeCatalog)
+  } catch (error) {
+    nullEntrySafe = false
+  }
+  check(
+    'sql completion: a junk scope entry is skipped, not thrown on',
+    nullEntrySafe && Array.isArray(nullEntryOut) && nullEntryOut.length === 0,
+    nullEntrySafe ? JSON.stringify(nullEntryOut) : 'threw',
   )
   check(
     'sql completion: no catalog resolves nothing',
