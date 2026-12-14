@@ -5981,11 +5981,17 @@ if (typeof SqlPanel !== 'function') {
     openTree && texts(openTree).includes('bigint'),
     openTree ? texts(openTree).join('|') : 'no tree',
   )
+  /* Judged on `aria-selected` rather than the `is-active` class: the class is
+     what draws it, but the attribute is what a screen reader reads, and a
+     restyle should not be able to break this check. */
   check(
     'sql page: the highlighted candidate is the one marked',
     openTree &&
-      collect(openTree, (node) => /is-active/.test(String(node.props.className || ''))).length === 1 &&
-      /is-active/.test(String((collect(openTree, (node) => /dbmcp-sql-suggest-item/.test(String(node.props.className || '')))[1] || { props: {} }).props.className)),
+      collect(openTree, (node) => node.props.role === 'option').filter((node) => node.props['aria-selected'] === true).length === 1 &&
+      (collect(openTree, (node) => node.props.role === 'option')[1] || { props: {} }).props['aria-selected'] === true,
+    openTree
+      ? JSON.stringify(collect(openTree, (node) => node.props.role === 'option').map((node) => node.props['aria-selected']))
+      : 'no tree',
   )
   check(
     'sql page: the completion is a listbox for a screen reader',
@@ -6112,23 +6118,101 @@ if (typeof SqlPanel !== 'function') {
       `dismissed ${dismissed}, prevents ${prevents}`,
     )
   }
-  check(
-    'sql page: the arrows move the highlight and wrap',
-    /ArrowDown/.test(keySource) && /ArrowUp/.test(keySource) && /%/.test(keySource),
-    keySource,
-  )
-  check(
-    'sql page: Enter and Tab accept the highlight, and do not otherwise fire',
-    /onAccept\(/.test(keySource) && /preventDefault/.test(keySource) && /'Tab'/.test(keySource),
-    keySource,
-  )
+  /* The keys by behaviour. A source match cannot hold a branch here: `onAccept(`
+     occurs on two branches of another handler and `ctrlKey` on two of this one,
+     so a dead branch beside a live one reads as covered. Each key below is
+     pressed at the handler and judged by what it did. */
+  {
+    /* Two candidates, one press each off a separately drawn tree: the stub's
+       setter never repaints, so pressing twice on one tree would read the same
+       index both times and call a wrap a wrap when it was a step. Down from the
+       last goes to the first, up from the first goes to the last. */
+    const arrowStep = (from, key) => {
+      let stepped = null
+      let prevents = 0
+      const tree = sqlPaint('suggest arrows ' + from + key, {
+        t,
+        sources: shards,
+        statement: 'select * from stock_move sm where sm.',
+        suggestOpen: true,
+        suggestItems,
+        suggestIndex: from,
+        onSuggestIndex: (at) => { stepped = at },
+      })
+      const box = tree ? collect(tree, (node) => node.type === 'textarea')[0] : null
+      const down = box && typeof box.props.onKeyDown === 'function' ? box.props.onKeyDown : null
+      if (down) down({ key, preventDefault: () => { prevents += 1 } })
+      return { stepped, prevents }
+    }
+    const down = arrowStep(1, 'ArrowDown')
+    const up = arrowStep(0, 'ArrowUp')
+    check(
+      'sql page: the arrows move the highlight and wrap at both ends',
+      down.stepped === 0 && down.prevents === 1 && up.stepped === 1 && up.prevents === 1,
+      JSON.stringify({ down, up }),
+    )
+  }
+  {
+    /* Enter and Tab both take the highlighted candidate — and take *that* one,
+       not whatever the handler happened to name. `onAccept` with no argument is
+       how a completion inserts the wrong row. */
+    const taken = []
+    for (const key of ['Enter', 'Tab']) {
+      let accepted = null
+      let prevents = 0
+      const tree = sqlPaint('suggest accept ' + key, {
+        t,
+        sources: shards,
+        statement: 'select * from stock_move sm where sm.',
+        suggestOpen: true,
+        suggestItems,
+        suggestIndex: 1,
+        onAccept: (item) => { accepted = item },
+      })
+      const box = tree ? collect(tree, (node) => node.type === 'textarea')[0] : null
+      const keyPress = box && typeof box.props.onKeyDown === 'function' ? box.props.onKeyDown : null
+      if (keyPress) keyPress({ key, preventDefault: () => { prevents += 1 } })
+      taken.push({ key, name: accepted && accepted.name, prevents })
+    }
+    check(
+      'sql page: Enter and Tab accept the highlighted candidate',
+      taken.length === 2 &&
+        taken.every((entry) => entry.name === 'sku' && entry.prevents === 1),
+      JSON.stringify(taken),
+    )
+  }
   /* A Chinese reader typing pinyin gets `isComposing` on every candidate Enter.
-     Taking that key would insert a table name into the middle of a word. */
-  check(
-    'sql page: an IME composition keeps every key',
-    /isComposing/.test(keySource) && /return/.test(keySource),
-    keySource,
-  )
+     Taking that key would insert a table name into the middle of a word — so the
+     handler must take nothing at all, and not even prevent the default that
+     commits the candidate. */
+  {
+    let accepted = 0
+    let stepped = 0
+    let dismissed = 0
+    let prevents = 0
+    const imeTree = sqlPaint('suggest ime', {
+      t,
+      sources: shards,
+      statement: 'select * from stock_move sm where sm.',
+      suggestOpen: true,
+      suggestItems,
+      suggestIndex: 1,
+      onAccept: () => { accepted += 1 },
+      onSuggestIndex: () => { stepped += 1 },
+      onDismiss: () => { dismissed += 1 },
+    })
+    const imeBox = imeTree ? collect(imeTree, (node) => node.type === 'textarea')[0] : null
+    const imePress = imeBox && typeof imeBox.props.onKeyDown === 'function' ? imeBox.props.onKeyDown : null
+    if (imePress) {
+      for (const key of ['Enter', 'Tab', 'ArrowDown', 'ArrowUp', 'Escape'])
+        imePress({ key, isComposing: true, preventDefault: () => { prevents += 1 } })
+    }
+    check(
+      'sql page: an IME composition keeps every key',
+      accepted === 0 && stepped === 0 && dismissed === 0 && prevents === 0,
+      `accepted ${accepted}, stepped ${stepped}, dismissed ${dismissed}, prevents ${prevents}`,
+    )
+  }
   /* Ctrl+Enter by behaviour: the chord runs the statement even with the list
      open, and Enter does not also accept the highlighted candidate. A source
      match would also pass on a handler that moved the chord below the
@@ -6179,11 +6263,33 @@ if (typeof SqlPanel !== 'function') {
       `caret ${String(caret)}, typed ${String(typed)}`,
     )
   }
-  check(
-    'sql page: Ctrl+Space opens the list',
-    /ctrlKey/.test(keySource) && /onForce\(\)/.test(keySource),
-    keySource,
-  )
+  {
+    let forced = 0
+    let prevents = 0
+    let dismissed = 0
+    const forceTree = sqlPaint('suggest force', {
+      t,
+      sources: shards,
+      statement: 'select ',
+      suggestOpen: false,
+      onForce: () => { forced += 1 },
+      onDismiss: () => { dismissed += 1 },
+    })
+    const forceBox = forceTree ? collect(forceTree, (node) => node.type === 'textarea')[0] : null
+    const forcePress = forceBox && typeof forceBox.props.onKeyDown === 'function' ? forceBox.props.onKeyDown : null
+    /* The list is shut here, so the chord is the only thing that can open it —
+       which is exactly the state a handler that put the chord below the
+       `!suggestOpen` guard would fail in. */
+    if (forcePress) {
+      forcePress({ key: ' ', ctrlKey: true, preventDefault: () => { prevents += 1 } })
+      forcePress({ key: ' ', preventDefault: () => {} })
+    }
+    check(
+      'sql page: Ctrl+Space opens the list, and a bare space does not',
+      forced === 1 && prevents === 1 && dismissed === 0,
+      `forced ${forced}, prevents ${prevents}`,
+    )
+  }
   /* A list can be open with only notes in it — a loading or failed read has no
      candidate to accept. The guard is the exact statement below; no other branch
      in the handler spells `length === 0`, so deleting it fails this even if the
@@ -6198,7 +6304,9 @@ if (typeof SqlPanel !== 'function') {
     )
   }
   /* The guard by behaviour: with no candidates the arrows, Enter and Tab must
-     not be taken from the multi-line box, while Escape still dismisses. */
+     not be taken from the multi-line box, while Escape still dismisses. The
+     check above reads the handler's source for the guard; this one presses the
+     keys, so the guard cannot be deleted while the words stay. */
   {
     let dismissed = 0
     let accepted = 0
@@ -6269,16 +6377,77 @@ check(
     /item\.insert/.test(appSource),
   '',
 )
+/* A body of `client.parts/app.js` cut out by its own header, so a check can ask
+ * what one function does rather than whether a string occurs somewhere in a
+ * 12,700-line file. `remember('sqlStatement'` occurs twice and
+ * `setSqlSuggestDismissed(false)` four times; matching the whole file would call
+ * a dead branch beside a live one covered.
+ *
+ * The body ends at its matching brace, counted rather than guessed from
+ * indentation: `onCaret` and `onChange` are sibling properties of one object and
+ * both close at the same indent, so an indent rule would cut the first short. */
+const sqlBody = (header) => {
+  const at = appSource.indexOf(header)
+  if (at < 0) return ''
+  const open = appSource.indexOf('{', at + header.length - 1)
+  if (open < 0) return ''
+  let depth = 0
+  let quote = ''
+  for (let i = open; i < appSource.length; i += 1) {
+    const ch = appSource[i]
+    if (quote) {
+      if (ch === '\\') i += 1
+      else if (ch === quote) quote = ''
+      continue
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      quote = ch
+      continue
+    }
+    /* A comment may hold an unbalanced brace — these two functions both carry
+       prose above a line of code. */
+    if (ch === '/' && appSource[i + 1] === '/') {
+      const stop = appSource.indexOf('\n', i)
+      i = stop < 0 ? appSource.length : stop
+      continue
+    }
+    if (ch === '/' && appSource[i + 1] === '*') {
+      const stop = appSource.indexOf('*/', i + 2)
+      i = stop < 0 ? appSource.length : stop + 1
+      continue
+    }
+    if (ch === '{') depth += 1
+    else if (ch === '}') {
+      depth -= 1
+      if (depth === 0) return appSource.slice(open, i + 1)
+    }
+  }
+  return ''
+}
 check(
   'sql page: accepting a completion keeps the box and the caret in step',
-  /setSqlCaret\(start \+ insert\.length\)/.test(appSource) && /remember\('sqlStatement'/.test(appSource),
+  /setSqlCaret\(start \+ insert\.length\)/.test(sqlBody('const acceptSqlSuggestion = (item) => {')) &&
+    /remember\('sqlStatement'/.test(sqlBody('const acceptSqlSuggestion = (item) => {')),
   '',
 )
-check(
-  'sql page: an edit or a caret move un-dismisses the list',
-  /setSqlSuggestDismissed\(false\)/.test(appSource),
-  '',
-)
+/* Two switches clear the dismissal, and they clear it for different reasons: a
+ * keystroke means the reader is asking again, and a caret move means they went
+ * back to a place they meant to complete. Losing either leaves the list shut
+ * after the one gesture that should reopen it. */
+{
+  const caretBody = sqlBody('onCaret: (caret) => {')
+  const changeBody = sqlBody('onChange: (text) => {')
+  check(
+    'sql page: an edit un-dismisses the list',
+    /setSqlSuggestDismissed\(false\)/.test(changeBody),
+    changeBody.slice(0, 200),
+  )
+  check(
+    'sql page: a caret move un-dismisses the list, and ends the Ctrl+Space override',
+    /setSqlSuggestDismissed\(false\)/.test(caretBody) && /setSqlSuggestForced\(false\)/.test(caretBody),
+    caretBody.slice(0, 200),
+  )
+}
 
 // One cache-map rule decides whether a source is asked again, and getting it
 // wrong is invisible until the reader hits a source whose cache read failed:
