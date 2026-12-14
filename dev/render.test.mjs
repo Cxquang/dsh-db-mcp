@@ -5953,6 +5953,11 @@ if (typeof SqlPanel !== 'function') {
   )
 
   const { SqlSuggest } = mod.__test
+  check(
+    'sql page: the completion component is exported for testing',
+    typeof SqlSuggest === 'function',
+    typeof SqlSuggest,
+  )
   const suggestItems = [
     { kind: 'column', name: 'id', detail: 'bigint', insert: 'sm.id', start: 30, end: 30 },
     { kind: 'column', name: 'sku', detail: 'text', insert: 'sm.sku', start: 30, end: 30 },
@@ -5986,10 +5991,13 @@ if (typeof SqlPanel !== 'function') {
     openTree && collect(openTree, (node) => node.props.role === 'listbox').length === 1 &&
       collect(openTree, (node) => node.props.role === 'option').length === 2,
   )
+  const shutTree = sqlPaint('suggest shut', { t, sources: shards, suggestOpen: false, suggestItems })
   check(
     'sql page: a shut completion draws nothing',
-    sqlPaint('suggest shut', { t, sources: shards, suggestOpen: false, suggestItems }) &&
-      !texts(sqlPaint('suggest shut', { t, sources: shards, suggestOpen: false, suggestItems })).includes('bigint'),
+    shutTree &&
+      !texts(shutTree).includes('bigint') &&
+      collect(shutTree, (node) => /dbmcp-sql-suggest/.test(String(node.props.className || ''))).length === 0,
+    shutTree ? texts(shutTree).join('|') : 'no tree',
   )
   /* The three states a candidate list can be missing from. Each is a line of its
      own, and none of them is an empty list: an empty list reads as "there is
@@ -6039,17 +6047,43 @@ if (typeof SqlPanel !== 'function') {
     coldTree && texts(coldTree).includes('sql.suggestCold'),
     coldTree ? texts(coldTree).join('|') : 'no tree',
   )
+  /* The one tree that holds a candidate and a note at once: the note must not
+     be an option, or the arrows would step onto a line that cannot be taken. */
+  check(
+    'sql page: a note beside candidates is still not an option',
+    coldTree && collect(coldTree, (node) => node.props.role === 'option').length === 1,
+    coldTree ? String(collect(coldTree, (node) => node.props.role === 'option').length) : 'no tree',
+  )
   /* The keys. Written as a structural check on the handler the panel installs,
      because the stub React never fires an event: the panel must decide all six
      before it hands anything to the page. */
   const keyed = sqlPaint('suggest keys', { t, sources: shards, suggestOpen: true, suggestItems })
   const boxed = collect(keyed, (node) => node.type === 'textarea')[0] || { props: {} }
   const keySource = String(boxed.props.onKeyDown)
-  check(
-    'sql page: Escape closes the completion',
-    /onDismiss\(\)/.test(keySource) && /Escape/.test(keySource),
-    keySource,
-  )
+  /* Escape by behaviour: with candidates on screen the panel takes the key and
+     dismisses, rather than only mentioning `onDismiss()` somewhere in its
+     source. */
+  {
+    let dismissed = 0
+    let prevents = 0
+    const escTree = sqlPaint('suggest escape', {
+      t,
+      sources: shards,
+      statement: 'select * from stock_move sm where sm.',
+      suggestOpen: true,
+      suggestItems,
+      suggestIndex: 1,
+      onDismiss: () => { dismissed += 1 },
+    })
+    const escBox = escTree ? collect(escTree, (node) => node.type === 'textarea')[0] : null
+    const escPress = escBox && typeof escBox.props.onKeyDown === 'function' ? escBox.props.onKeyDown : null
+    if (escPress) escPress({ key: 'Escape', preventDefault: () => { prevents += 1 } })
+    check(
+      'sql page: Escape closes the completion',
+      dismissed === 1 && prevents === 1,
+      `dismissed ${dismissed}, prevents ${prevents}`,
+    )
+  }
   check(
     'sql page: the arrows move the highlight and wrap',
     /ArrowDown/.test(keySource) && /ArrowUp/.test(keySource) && /%/.test(keySource),
@@ -6067,11 +6101,56 @@ if (typeof SqlPanel !== 'function') {
     /isComposing/.test(keySource) && /return/.test(keySource),
     keySource,
   )
-  check(
-    'sql page: Ctrl+Enter runs even while the list is open',
-    /ctrlKey/.test(keySource) && /onRun\(\)/.test(keySource),
-    keySource,
-  )
+  /* Ctrl+Enter by behaviour: the chord runs the statement even with the list
+     open, and Enter does not also accept the highlighted candidate. A source
+     match would also pass on a handler that moved the chord below the
+     `!suggestOpen` guard. */
+  {
+    let runs = 0
+    let accepted = 0
+    let prevents = 0
+    const chordTree = sqlPaint('suggest run key', {
+      t,
+      sources: shards,
+      ticked: ['shard-a'],
+      statement: 'select * from stock_move sm where sm.',
+      suggestOpen: true,
+      suggestItems,
+      suggestIndex: 1,
+      onRun: () => { runs += 1 },
+      onAccept: () => { accepted += 1 },
+    })
+    const chordBox = chordTree ? collect(chordTree, (node) => node.type === 'textarea')[0] : null
+    const chordPress = chordBox && typeof chordBox.props.onKeyDown === 'function' ? chordBox.props.onKeyDown : null
+    if (chordPress) chordPress({ key: 'Enter', ctrlKey: true, preventDefault: () => { prevents += 1 } })
+    check(
+      'sql page: Ctrl+Enter runs even while the list is open',
+      runs === 1 && accepted === 0 && prevents === 1,
+      `runs ${runs}, accepted ${accepted}, prevents ${prevents}`,
+    )
+  }
+  /* `onCaret` is the one new prop whose misuse silently breaks the next task:
+     the box must report where the caret is, and still pass the text through. */
+  {
+    let caret = null
+    let typed = null
+    const caretTree = sqlPaint('suggest caret', {
+      t,
+      sources: shards,
+      statement: 'select ',
+      suggestOpen: false,
+      onCaret: (at) => { caret = at },
+      onChange: (value) => { typed = value },
+    })
+    const caretBox = caretTree ? collect(caretTree, (node) => node.type === 'textarea')[0] : null
+    if (caretBox && typeof caretBox.props.onChange === 'function')
+      caretBox.props.onChange({ target: { value: 'x', selectionStart: 2 } })
+    check(
+      'sql page: typing reports the caret position',
+      caret === 2 && typed === 'x',
+      `caret ${String(caret)}, typed ${String(typed)}`,
+    )
+  }
   check(
     'sql page: Ctrl+Space opens the list',
     /ctrlKey/.test(keySource) && /onForce\(\)/.test(keySource),
