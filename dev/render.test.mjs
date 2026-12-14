@@ -3930,10 +3930,39 @@ if (typeof SqlPanel !== 'function') {
   }
   check(
     'sql page: the run button is drawn bigger than the fold switches',
-    /\.dbmcp-sql-run \{/.test(styleSource) &&
-      /\.dbmcp-sql-run \{[^}]*font-size: 14px/.test(styleSource) &&
-      /\.dbmcp-sql-run \{[^}]*padding: 9px 18px/.test(styleSource),
+    /\.dbmcp-btn\.dbmcp-sql-run \{/.test(styleSource) &&
+      /\.dbmcp-btn\.dbmcp-sql-run \{[^}]*font-size: 14px/.test(styleSource) &&
+      /\.dbmcp-btn\.dbmcp-sql-run \{[^}]*padding: 9px 18px/.test(styleSource),
   )
+  /* `.dbmcp-btn.is-primary` is two classes and sets `font-weight: 500`; a
+     single-class `.dbmcp-sql-run` at 0,1,0 loses to it whatever the file order,
+     so the weight would silently never land. The selector has to carry both
+     classes to win the cascade. */
+  check(
+    'sql page: the run button keeps its weight over the primary button',
+    /\.dbmcp-btn\.dbmcp-sql-run \{[^}]*font-weight: 600/.test(styleSource) &&
+      !/(^|\s)\.dbmcp-sql-run\s*\{/.test(styleSource),
+  )
+  /* Ctrl+Enter by behaviour, not by source text: render the panel with an onRun
+     spy, take the textarea's handler and call it. A handler that fired on bare
+     Enter, or forgot preventDefault, would slip past the regex checks above and
+     not past this one. */
+  {
+    let runs = 0
+    let prevents = 0
+    const spyTree = sqlPaint('run key', { t, sources: shards, ticked: ['shard-a'], onRun: () => { runs += 1 } })
+    const keyBox = spyTree ? collect(spyTree, (node) => node.type === 'textarea')[0] : null
+    const press = keyBox && typeof keyBox.props.onKeyDown === 'function' ? keyBox.props.onKeyDown : null
+    const eventFor = (extra) => ({ key: 'Enter', preventDefault: () => { prevents += 1 }, ...extra })
+    if (press) press(eventFor({ ctrlKey: true }))
+    const afterChord = `${runs}/${prevents}`
+    if (press) press(eventFor({}))
+    check(
+      'sql page: Ctrl+Enter runs the statement and bare Enter does not',
+      afterChord === '1/1' && runs === 1 && prevents === 1,
+      `after chord ${afterChord}, after bare ${runs}/${prevents}`,
+    )
+  }
 
   /* The picker has a search of its own, and it changes what the two tick
      buttons mean: they act on the rows on screen. A "Tick all" that quietly
@@ -4082,6 +4111,17 @@ if (typeof SqlPanel !== 'function') {
     texts(busyTree).includes('sql.running') &&
       collect(busyTree, (node) => node.type === 'button' && node.props.disabled === true).length > 0,
   )
+  /* The key hint is a promise the box is disabled and so cannot keep. While a
+     run is in flight the button says it is running and stops advertising the
+     shortcut. */
+  {
+    const busyKeys = busyTree ? collect(busyTree, (node) => node.type === 'kbd').length : -1
+    check(
+      'sql page: the key hint goes away while a run is in flight',
+      busyKeys === 0,
+      String(busyKeys),
+    )
+  }
   check(
     'sql page: a run with nothing ticked is refused before it is sent',
     paintTexts('no source', { t, sources: shards, error: t('sql.noSource') }).includes('sql.noSource'),
@@ -4232,7 +4272,7 @@ if (typeof SqlPanel !== 'function') {
     check(
       'sql page: the card pair sits beside Run and the list pair beside the ticks',
       withCards.length === 1 &&
-        withCards[0].some((labels) => labels.startsWith('sql.run')) &&
+        withCards[0].some((labels) => labels.includes('sql.run')) &&
         withPicks.length === 1 &&
         withPicks[0].includes('sql.pickAll'),
       `${withCards.map((l) => l.join('+')).join(' | ')} / ${withPicks.map((l) => l.join('+')).join(' | ')}`,

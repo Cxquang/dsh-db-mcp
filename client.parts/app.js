@@ -1330,7 +1330,7 @@
               onClick: () => onRun(),
             },
             h('span', null, busy ? t('sql.running') : t('sql.run')),
-            h('kbd', { className: 'dbmcp-kbd' }, t('sql.runKey')),
+            busy ? null : h('kbd', { className: 'dbmcp-kbd' }, t('sql.runKey')),
           ),
           ...cardFoldButtons(),
         ),

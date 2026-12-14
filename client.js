@@ -2176,8 +2176,11 @@ window.__ModuleLoader__.load({
       }
       /* The statement's run control is the page's primary action, so it is drawn
          at the size of an action rather than of a toolbar switch. The key hint
-         rides inside it: a reader who never clicks it still learns Ctrl+Enter. */
-      .dbmcp-sql-run {
+         rides inside it: a reader who never clicks it still learns Ctrl+Enter.
+         Two classes, because .dbmcp-btn.is-primary also carries two and sets
+         font-weight 500: a lone .dbmcp-sql-run at 0,1,0 would lose the
+         cascade whatever its position. */
+      .dbmcp-btn.dbmcp-sql-run {
         font-size: 14px;
         padding: 9px 18px;
         border-radius: 9px;
@@ -6864,7 +6867,7 @@ window.__ModuleLoader__.load({
               onClick: () => onRun(),
             },
             h('span', null, busy ? t('sql.running') : t('sql.run')),
-            h('kbd', { className: 'dbmcp-kbd' }, t('sql.runKey')),
+            busy ? null : h('kbd', { className: 'dbmcp-kbd' }, t('sql.runKey')),
           ),
           ...cardFoldButtons(),
         ),

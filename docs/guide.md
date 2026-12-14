@@ -402,7 +402,8 @@ tick (clear the box, or unfold). A search that matched nothing keeps its own sen
 gets neither. Type the statement in the
 box, set **rows per source** below it if 2000 is not what you want — that number caps
 each source's list, it is not a cap on the merged table — and press **Run on the ticked
-sources**.
+sources**. It is the page's one filled control, and `Ctrl+Enter` inside the box does
+the same run without leaving the keyboard (`Cmd+Enter` on macOS).
 
 Read the answer in two passes. First the blocks, one per source, each in its own frame:
 its id, how many rows came back or how many it changed, how long it took, and on a
