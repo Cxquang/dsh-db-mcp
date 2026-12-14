@@ -6490,6 +6490,157 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * The word the caret sits in, and what qualifies it.
+     *
+     * `word` is only the part before the caret: that is what is being typed and
+     * what a candidate is matched against. `end` runs on to the end of the word,
+     * because accepting a completion while the caret sits mid-word has to replace
+     * the whole word or the tail survives (`sel|ect` becomes `selectect`, not
+     * `select`). `qualifier` is the identifier before a dot, and the replacement
+     * range deliberately starts after that dot: replacing `sm.` with `sm.id`
+     * would turn it into `sm.sm.id`.
+     */
+    function sqlWordAt(text, caret) {
+      const source = String(text === null || text === undefined ? '' : text)
+      const at = Math.max(0, Math.min(source.length, Number(caret) || 0))
+      const wordChar = /[A-Za-z0-9_$]/
+      let start = at
+      while (start > 0 && wordChar.test(source[start - 1])) start -= 1
+      let end = at
+      while (end < source.length && wordChar.test(source[end])) end += 1
+      let qualifier = ''
+      if (start > 0 && source[start - 1] === '.') {
+        let from = start - 1
+        while (from > 0 && wordChar.test(source[from - 1])) from -= 1
+        qualifier = source.slice(from, start - 1)
+      }
+      return { word: source.slice(start, at), start, end, qualifier }
+    }
+
+    /**
+     * The statement with its comments and quoted runs blanked to spaces.
+     *
+     * A hand-rolled scanner has no parser to tell a table from a word inside a
+     * comment or a string, and it lies silently: `select 'from customer'` would
+     * offer customer's columns in a statement that never mentions it. Replacing
+     * every comment and quoted run with spaces keeps every offset the same while
+     * making its contents unmatchable.
+     */
+    function sqlBlankLiterals(text) {
+      const source = String(text || '')
+      let out = ''
+      let at = 0
+      while (at < source.length) {
+        const rest = source.slice(at)
+        if (rest.startsWith('--')) {
+          const line = source.indexOf('\n', at)
+          const stop = line < 0 ? source.length : line
+          out += ' '.repeat(stop - at)
+          at = stop
+          continue
+        }
+        if (rest.startsWith('/*')) {
+          const close = source.indexOf('*/', at + 2)
+          const stop = close < 0 ? source.length : close + 2
+          out += ' '.repeat(stop - at)
+          at = stop
+          continue
+        }
+        if (source[at] === "'") {
+          let stop = at + 1
+          while (stop < source.length && source[stop] !== "'") stop += 1
+          stop = Math.min(source.length, stop + 1)
+          out += ' '.repeat(stop - at)
+          at = stop
+          continue
+        }
+        out += source[at]
+        at += 1
+      }
+      return out
+    }
+
+    /* These words can follow a table name without naming it. */
+    const SQL_NOT_AN_ALIAS = new Set(
+      (
+        'where on group order having limit offset join inner left right full cross union set values using ' +
+        'and or not as by asc desc then else end when case from select insert update delete'
+      ).split(' '),
+    )
+    /* The same words as a negative lookahead inside the pattern. Filtering the
+       alias afterwards is too late: `from a join b` would match once as `a` plus
+       alias `join`, swallow the word that opens the next table, and never see
+       `b` at all. */
+    const SQL_ALIAS_STOP = '(?!' + Array.from(SQL_NOT_AN_ALIAS).join('|') + '\\b)'
+
+    /**
+     * Which tables the statement names, as written.
+     *
+     * Nothing here is checked against a catalog: `from stock_` is a half-typed
+     * word and must not become a table, and only `sqlResolvable` can tell the
+     * difference.
+     */
+    function sqlScope(text) {
+      const blanked = sqlBlankLiterals(text)
+      const pattern = new RegExp(
+        '\\b(from|join)\\s+([A-Za-z0-9_$."]+)(?:\\s+(?:as\\s+)?' + SQL_ALIAS_STOP + '([A-Za-z0-9_$]+))?',
+        'gi',
+      )
+      const found = []
+      let match = pattern.exec(blanked)
+      while (match) {
+        const raw = String(match[2] || '').replace(/"/g, '')
+        const name = raw.includes('.') ? raw.slice(raw.lastIndexOf('.') + 1) : raw
+        const alias = String(match[3] || '')
+        found.push({ name, alias: SQL_NOT_AN_ALIAS.has(alias.toLowerCase()) ? '' : alias })
+        match = pattern.exec(blanked)
+      }
+      return found
+    }
+
+    /**
+     * The scope narrowed to the tables the catalog actually knows.
+     *
+     * This is the gate that keeps a half-typed word from becoming a column
+     * request, so it runs before any fetch rather than inside one. Sources keep
+     * the order the catalog lists them in.
+     */
+    function sqlResolvable(scope, catalog) {
+      const sources = catalog && catalog.sources && typeof catalog.sources === 'object' ? catalog.sources : {}
+      const ids = Object.keys(sources)
+      if (!ids.length) return []
+      const out = []
+      for (const entry of Array.isArray(scope) ? scope : []) {
+        const wanted = String(entry.name || '').toLowerCase()
+        if (!wanted) continue
+        const holding = ids.filter((id) => {
+          const tables = sources[id] && Array.isArray(sources[id].tables) ? sources[id].tables : []
+          return tables.some((table) => String((table && table.name) || '').toLowerCase() === wanted)
+        })
+        if (!holding.length) continue
+        const spelled = (() => {
+          for (const id of holding) {
+            const tables = sources[id].tables || []
+            const hit = tables.find((table) => String((table && table.name) || '').toLowerCase() === wanted)
+            if (hit) return String(hit.name)
+          }
+          return entry.name
+        })()
+        /* Two aliases of one table (`from stock_move a join stock_move b`) are
+           two scope entries, not one: keying the merge by name alone would drop
+           the second alias and with it every column completion for `b.`. */
+        const alias = entry.alias || ''
+        const known = out.find((item) => item.name === spelled && item.alias === alias)
+        if (known) {
+          for (const id of holding) if (!known.sources.includes(id)) known.sources.push(id)
+          continue
+        }
+        out.push({ name: spelled, alias, sources: holding.slice() })
+      }
+      return out
+    }
+
+    /**
      * The one page in the panel that takes a written statement.
      *
      * Every other page here is a set of actions whose statements the server
@@ -17509,6 +17660,12 @@ function groupTables(tables) {
         sqlTargetsFor,
         /* The typed row cap made safe for the wire. */
         sqlRowCap,
+        /* The completion's judgement: the word at the caret, the tables the
+           statement names, and which of those the catalog knows. */
+        sqlWordAt,
+        sqlScope,
+        sqlResolvable,
+        sqlBlankLiterals,
         /* The merged table's ordering and its filtered view — pure functions, so
            the rules are testable without a browser. */
         sqlCompare,

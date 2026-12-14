@@ -5116,6 +5116,106 @@ if (typeof SqlPanel !== 'function') {
     check('sql page: a filter of blanks narrows nothing', blanks.shown === 4, JSON.stringify(blanks))
   }
 
+  /* The judgement a completion is made of, as pure functions: which word the
+     caret is in, which tables the statement names, and which of those the
+     on-disk catalog actually knows. The dropdown and the fetch come later —
+     these are the rules the rest of the feature stands on. */
+  const { sqlWordAt, sqlScope, sqlResolvable } = mod.__test
+
+  check(
+    'sql completion: the word is the prefix being typed',
+    JSON.stringify(sqlWordAt('select * from stock_mo', 22)) ===
+      JSON.stringify({ word: 'stock_mo', start: 14, end: 22, qualifier: '' }),
+    JSON.stringify(sqlWordAt('select * from stock_mo', 22)),
+  )
+  check(
+    'sql completion: a caret inside a word still replaces the whole word',
+    sqlWordAt('select sel from t', 10).word === 'sel' && sqlWordAt('select sel from t', 10).end === 10,
+    JSON.stringify(sqlWordAt('select sel from t', 10)),
+  )
+  check(
+    'sql completion: an alias dot is reported as the qualifier',
+    JSON.stringify(sqlWordAt('from stock_move sm where sm.id', 30)) ===
+      JSON.stringify({ word: 'id', start: 28, end: 30, qualifier: 'sm' }),
+    JSON.stringify(sqlWordAt('from stock_move sm where sm.id', 30)),
+  )
+  check(
+    'sql completion: a dot with nothing after it is an empty word',
+    sqlWordAt('from stock_move sm where sm.', 28).word === '' &&
+      sqlWordAt('from stock_move sm where sm.', 28).start === 28 &&
+      sqlWordAt('from stock_move sm where sm.', 28).qualifier === 'sm',
+    JSON.stringify(sqlWordAt('from stock_move sm where sm.', 28)),
+  )
+
+  check(
+    'sql completion: from and join both open a table',
+    JSON.stringify(sqlScope('select * from a join b on a.id = b.id')) ===
+      JSON.stringify([
+        { name: 'a', alias: '' },
+        { name: 'b', alias: '' },
+      ]),
+    JSON.stringify(sqlScope('select * from a join b on a.id = b.id')),
+  )
+  check(
+    'sql completion: an alias is read, and a keyword is not one',
+    JSON.stringify(sqlScope('select * from stock_move sm join other o on 1 = 1')) ===
+      JSON.stringify([
+        { name: 'stock_move', alias: 'sm' },
+        { name: 'other', alias: 'o' },
+      ]),
+    JSON.stringify(sqlScope('select * from stock_move sm join other o on 1 = 1')),
+  )
+  check(
+    'sql completion: `from a join b` does not make join an alias',
+    sqlScope('from a join b').every((entry) => entry.alias === ''),
+    JSON.stringify(sqlScope('from a join b')),
+  )
+  /* A comment and a string are not a table. This is the one way a hand-rolled
+     scope scanner lies, and it lies silently: `select 'from customer'` would
+     offer customer's columns in a statement that never mentions it. */
+  check(
+    'sql completion: a table named in a comment or a string is not in scope',
+    sqlScope("select 'from customer' as x -- from orders\nfrom real_table").length === 1 &&
+      sqlScope("select 'from customer' as x -- from orders\nfrom real_table")[0].name === 'real_table',
+    JSON.stringify(sqlScope("select 'from customer' as x -- from orders\nfrom real_table")),
+  )
+  check(
+    'sql completion: a schema-qualified name keeps only the table',
+    sqlScope('select * from public.customer').length === 1 &&
+      sqlScope('select * from public.customer')[0].name === 'customer',
+    JSON.stringify(sqlScope('select * from public.customer')),
+  )
+
+  const scopeCatalog = {
+    sources: {
+      'shard-a': { tables: [{ name: 'stock_move', columns: { id: 'bigint' } }, { name: 'Customer', columns: {} }] },
+      'shard-b': { tables: [{ name: 'stock_move', columns: {} }] },
+    },
+  }
+  check(
+    'sql completion: a table in two sources names both',
+    JSON.stringify(sqlResolvable(sqlScope('from stock_move'), scopeCatalog)) ===
+      JSON.stringify([{ name: 'stock_move', alias: '', sources: ['shard-a', 'shard-b'] }]),
+    JSON.stringify(sqlResolvable(sqlScope('from stock_move'), scopeCatalog)),
+  )
+  /* `from stock_` is a half-typed word, not a table. Resolving it would fetch
+     columns for a table that does not exist, once per keystroke. */
+  check(
+    'sql completion: a half-typed name is not a table',
+    sqlResolvable(sqlScope('from stock_'), scopeCatalog).length === 0,
+    JSON.stringify(sqlResolvable(sqlScope('from stock_'), scopeCatalog)),
+  )
+  check(
+    'sql completion: matching a table name ignores case',
+    sqlResolvable(sqlScope('from customer'), scopeCatalog).length === 1,
+    JSON.stringify(sqlResolvable(sqlScope('from customer'), scopeCatalog)),
+  )
+  check(
+    'sql completion: no catalog resolves nothing',
+    sqlResolvable(sqlScope('from stock_move'), null).length === 0,
+    JSON.stringify(sqlResolvable(sqlScope('from stock_move'), null)),
+  )
+
   const sortTree = render('sql page sorted', () =>
     SqlPanel({
       t,
