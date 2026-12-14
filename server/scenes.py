@@ -658,10 +658,15 @@ def find(doc: dict, target: str) -> dict:
         if str(scene.get("name") or "").casefold() == wanted.casefold():
             return scene
     known = ", ".join(str(scene.get("name")) for scene in doc.get("scenes") or []) or "none yet"
+    # The message names the id that was refused and stays that way: the panel
+    # matches its prefix to recognise a dead pick and clear it. The hint is what
+    # a model reads to decide what to do next, so it carries the likely cause —
+    # by far the commonest is a scene that was deleted while an id for it was
+    # still being held — without claiming that a misspelling is a deletion.
     raise store.StoreError(
         "user_error",
         f"unknown scene: {target}",
-        f"known scenes: {known}",
+        f"no scene has that id or name — it may have been deleted. known scenes: {known}",
     )
 
 

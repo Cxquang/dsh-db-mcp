@@ -3546,6 +3546,31 @@ check(
   'trace page: the scene is a filter the reader can pick',
   /trace\.sceneAll/.test(source) && /scenes\.map/.test(traceCard) && /scene: traceScene \|\| undefined/.test(traceLogic),
 )
+/* The pick is remembered in the browser and the scene can be deleted from
+   anywhere, so a remembered id outlives the scene it names. Used unchecked it
+   sent a dead id and the walk failed with `unknown scene`. Three things keep
+   that from happening: every listing re-checks the pick, a delete on the Scenes
+   page clears a pick that names it, and a refusal the listing cannot explain is
+   turned into a sentence instead of the raw id. */
+const sceneGone = source.slice(source.indexOf('const [sceneIds, setSceneIds]'), source.indexOf('const sceneTarget'))
+check(
+  'trace page: a listing decides whether the remembered scene still exists',
+  /const \[sceneIds, setSceneIds\] = React\.useState\(null\)/.test(source) &&
+    /sceneIds\.indexOf\(String\(traceScene\)\) !== -1/.test(sceneGone) &&
+    /setTraceScene\(''\)/.test(sceneGone) &&
+    /writePanel\(\{ traceScene: '' \}\)/.test(sceneGone) &&
+    /* A listing that failed knows nothing about the scenes, so it must not read
+       as "all of them are gone" — that would wipe a pick that is still good. */
+    /setSceneIds\(payload && payload\.ok === false \? null : list\.map\(\(scene\) => String\(scene\.id\)\)\)/.test(
+      traceLogic,
+    ) &&
+    /catch \{[\s\S]{0,60}setSceneIds\(null\)/.test(traceLogic) &&
+    !/catch \{[\s\S]{0,80}setSceneIds\(\[\]\)/.test(traceLogic),
+)
+check(
+  'trace page: deleting the scene a walk is scoped to clears the pick',
+  /if \(String\(traceScene\) === String\(draft\.id\)\)/.test(source) && /trace\.sceneGone/.test(source),
+)
 check(
   'trace page: a scene is read one row per stage, in business order',
   /const renderStages = \(stages\) =>/.test(traceCard) &&

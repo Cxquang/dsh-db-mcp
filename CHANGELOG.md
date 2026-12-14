@@ -37,6 +37,28 @@ report of each version in more detail.
   `.github/workflows/publish.yml`.)
 
 ### Fixed
+- **A trace no longer fails with `unknown scene` after its scene is deleted.**
+  The scene picked on the trace page is remembered in the browser, and nothing
+  checked it against the scenes that still exist. So the sequence "trace inside
+  a scene, save it, delete it, trace again" sent the dead id `s_xxx` and the
+  service answered `unknown scene: s_xxx` — a message about an id the reader
+  never typed. Three things now close that gap: every scene listing re-checks
+  the remembered pick and drops it when its scene is gone (a listing that fails
+  says nothing rather than "all gone", so a dropped connection cannot wipe a
+  pick that is still good); deleting the scene a walk is scoped to clears the
+  pick on the spot; and if a walk still reaches the service with a dead id, the
+  refusal is recognised, the pick cleared, the list re-read, and the reader told
+  the scene was deleted instead of being shown the id.
+  (`client.parts/app.js`, `client.parts/dict.js`, `dev/render.test.mjs`.)
+- **`unknown scene` now says the scene may have been deleted.**
+  An agent that reached the service with a scene id that no longer existed got
+  `unknown scene: s_xxx` and a list of the scenes that do exist, with nothing
+  saying why the one it named was missing — so the likeliest reading was a name
+  it should go and guess at. The hint is what a model acts on, so it now reads
+  `no scene has that id or name — it may have been deleted. known scenes: …`.
+  The message keeps its `unknown scene: <id>` prefix on purpose: the panel
+  matches that prefix to recognise a dead pick and clear it.
+  (`server/scenes.py`, `dev/scenes.test.py`.)
 - **`npm test` no longer prints a Node deprecation warning of its own.**
   `dev/infra.test.mjs` asked npm for the packed file list with
   `execFile(...)` plus `shell: true`. Node 24 deprecates that combination

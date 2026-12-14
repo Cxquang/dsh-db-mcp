@@ -391,6 +391,20 @@ class ReadingScenes(unittest.TestCase):
         self.assertEqual(getattr(caught.exception, "code", None), "user_error")
         self.assertIn("order to cash", str(caught.exception.hint))
 
+    def test_an_unknown_scene_hint_says_it_may_have_been_deleted(self):
+        """The hint is what a model reads to decide what to do next.
+
+        The message has to keep its `unknown scene: <id>` shape, because the
+        panel matches that prefix to recognise a remembered scene that has been
+        deleted and clear it. The reason therefore goes in the hint: the common
+        case is a scene deleted while its id was still held, and a model told
+        nothing would otherwise treat it as a name it should go and guess.
+        """
+        with self.assertRaises(Exception) as caught:
+            scenes.find(scenes.load(self.profile), "s_dead")
+        self.assertEqual(str(caught.exception.message), "unknown scene: s_dead")
+        self.assertIn("may have been deleted", caught.exception.hint)
+
     def test_resolve_without_a_target_is_none(self):
         self.assertIsNone(scenes.resolve(self.profile, None))
         self.assertIsNone(scenes.resolve(self.profile, "   "))

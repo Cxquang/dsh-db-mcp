@@ -647,6 +647,7 @@ window.__ModuleLoader__.load({
         'trace.scene': 'Scene',
         'trace.sceneAll': 'Whole graph',
         'trace.sceneTables': '{n} table(s)',
+        'trace.sceneGone': 'That scene is no longer there — it was deleted. The walk is set back to the whole graph; pick another scene, or run it again.',
         'trace.read': 'Read as',
         'trace.readStage': 'By stage',
         'trace.readGraph': 'As graph',
@@ -1537,6 +1538,7 @@ window.__ModuleLoader__.load({
         'trace.scene': '场景',
         'trace.sceneAll': '整张关系图',
         'trace.sceneTables': '{n} 张表',
+        'trace.sceneGone': '这个场景已经不在了（已被删除）。追踪已改回整张关系图，可以另选一个场景或直接重新追踪。',
         'trace.read': '读法',
         'trace.readStage': '按阶段',
         'trace.readGraph': '按关系图',
@@ -9704,6 +9706,10 @@ function groupTables(tables) {
       const [traceRead, setTraceRead] = React.useState(() => String(savedPanel.traceRead || 'stage'))
       /* keep traceRead in sync with the browser store via remember() at its call sites */
       const [scenes, setScenes] = React.useState([])
+      /* The ids the last successful listing returned, or null while there is
+         none. A pick remembered from an earlier visit is checked against this
+         before it is trusted: the scene it names may have been deleted since. */
+      const [sceneIds, setSceneIds] = React.useState(null)
       /* The walk just taken can be saved as a scene. The table list is the one
          the walk actually read, so the scene records what the reader saw instead
          of a second guess at which tables matter. The draft is transient: a name
@@ -11162,13 +11168,22 @@ function groupTables(tables) {
       const loadScenes = React.useCallback(async () => {
         if (!traceTarget) {
           setScenes([])
+          setSceneIds(null)
           return
         }
         try {
           const payload = await apiGet(`/scenes?datasource=${encodeURIComponent(traceTarget)}`)
-          setScenes(payload && payload.ok !== false && Array.isArray(payload.scenes) ? payload.scenes : [])
+          const list = payload && payload.ok !== false && Array.isArray(payload.scenes) ? payload.scenes : []
+          setScenes(list)
+          /* This listing is the only authority on which scenes exist, so a pick
+             it does not name is dropped. A listing that failed is no authority
+             at all — it leaves the ids unknown rather than empty, because
+             otherwise a refused or dropped call would read as "every scene is
+             gone" and wipe a pick that is still perfectly good. */
+          setSceneIds(payload && payload.ok === false ? null : list.map((scene) => String(scene.id)))
         } catch {
           setScenes([])
+          setSceneIds(null)
         }
       }, [traceTarget])
 
@@ -11176,6 +11191,19 @@ function groupTables(tables) {
         if (tab !== 'trace') return
         void loadScenes()
       }, [tab, loadScenes])
+
+      /* The pick outlives the scene it names: it is remembered in the browser
+         and the scene can be deleted from the Scenes page, another window, or
+         the files on disk. Left alone, the next walk sends that dead id and the
+         service answers `unknown scene`. So the pick is checked against every
+         fresh listing and dropped when its scene is no longer in one. */
+      React.useEffect(() => {
+        if (!sceneIds) return
+        if (!traceScene) return
+        if (sceneIds.indexOf(String(traceScene)) !== -1) return
+        setTraceScene('')
+        writePanel({ traceScene: '' })
+      }, [sceneIds, traceScene])
 
       /** The datasource the Scenes page edits: the pick, else the first one. */
       const sceneTarget = React.useMemo(() => {
@@ -11565,6 +11593,13 @@ function groupTables(tables) {
           setSceneNew(false)
           setSceneEdit(null)
           setSceneDeleteAsk(false)
+          /* The trace page keeps its own pick, and the row just deleted may be
+             it. Clearing it here saves the reader a walk that would only fail
+             with `unknown scene`. */
+          if (String(traceScene) === String(draft.id)) {
+            setTraceScene('')
+            writePanel({ traceScene: '' })
+          }
           await loadSceneRows()
           void loadScenes()
         } catch (error) {
@@ -11730,6 +11765,18 @@ function groupTables(tables) {
           })
           if (payload && payload.ok === false) {
             const failure = payload.error || {}
+            /* The scene was deleted between the listing and this walk — by the
+               Scenes page in another window, or by hand. Dropping the pick and
+               re-reading the list is what makes the next press work; saying so
+               beats the bare `unknown scene: s_xxx` the service sent. */
+            if (/^unknown scene\b/.test(String(failure.message || ''))) {
+              setTraceScene('')
+              writePanel({ traceScene: '' })
+              void loadScenes()
+              setTraceError(t('trace.sceneGone'))
+              setTrace(null)
+              return
+            }
             setTraceError(failureText(t, failure, payload.message || 'trace_by_key failed'))
             setTrace(null)
             return
