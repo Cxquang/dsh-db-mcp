@@ -1269,6 +1269,14 @@
             placeholder: t('sql.placeholder'),
             disabled: busy,
             onChange: (event) => onChange(event.target.value),
+            onKeyDown: (event) => {
+              /* Ctrl+Enter runs without leaving the box. A statement is multi-line,
+                 so bare Enter must keep inserting a newline. */
+              if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+                event.preventDefault()
+                onRun()
+              }
+            },
           }),
         ),
         h(
@@ -1316,11 +1324,13 @@
             'button',
             {
               type: 'button',
-              className: 'dbmcp-btn is-small is-primary',
+              className: 'dbmcp-btn is-primary dbmcp-sql-run',
+              title: t('sql.runKeyHint'),
               disabled: busy || ticked.length === 0,
               onClick: () => onRun(),
             },
-            busy ? t('sql.running') : t('sql.run'),
+            h('span', null, busy ? t('sql.running') : t('sql.run')),
+            h('kbd', { className: 'dbmcp-kbd' }, t('sql.runKey')),
           ),
           ...cardFoldButtons(),
         ),

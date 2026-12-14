@@ -717,6 +717,8 @@ window.__ModuleLoader__.load({
         'sql.maxRows': 'Rows per source',
         'sql.maxRowsHint': 'Each source is cut at this many rows; it is not a cap on the merged table.',
         'sql.run': 'Run on the ticked sources',
+        'sql.runKey': 'Ctrl+Enter',
+        'sql.runKeyHint': 'Run with Ctrl+Enter',
         'sql.running': 'running…',
         'sql.confirmNoTx': 'I know these sources share no transaction',
         'sql.confirmNoTxHint': 'A statement that changes data is applied to each ticked source on its own. If one fails the rest keep their change, and no merged table can repair that half-applied state.',
@@ -1608,6 +1610,8 @@ window.__ModuleLoader__.load({
         'sql.maxRows': '每源行数',
         'sql.maxRowsHint': '每个源最多取这么多行；这不是合并表的行数上限。',
         'sql.run': '在勾选的数据源上执行',
+        'sql.runKey': 'Ctrl+Enter',
+        'sql.runKeyHint': '按 Ctrl+Enter 直接执行',
         'sql.running': '执行中…',
         'sql.confirmNoTx': '我知道这些数据源之间没有事务',
         'sql.confirmNoTxHint': '改数据的语句会在每个勾选的数据源上分别生效。一个失败，其余的照样保留改动，合并表也修不回这种半完成状态。',
@@ -2169,6 +2173,27 @@ window.__ModuleLoader__.load({
         font-size: 12px;
         padding: 3px 9px;
         border-radius: 7px;
+      }
+      /* The statement's run control is the page's primary action, so it is drawn
+         at the size of an action rather than of a toolbar switch. The key hint
+         rides inside it: a reader who never clicks it still learns Ctrl+Enter. */
+      .dbmcp-sql-run {
+        font-size: 14px;
+        padding: 9px 18px;
+        border-radius: 9px;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .dbmcp-kbd {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 11px;
+        font-weight: 400;
+        padding: 1px 6px;
+        border-radius: 5px;
+        border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+        opacity: 0.75;
       }
       .dbmcp-btn.is-plain {
         border-color: transparent;
@@ -6778,6 +6803,14 @@ window.__ModuleLoader__.load({
             placeholder: t('sql.placeholder'),
             disabled: busy,
             onChange: (event) => onChange(event.target.value),
+            onKeyDown: (event) => {
+              /* Ctrl+Enter runs without leaving the box. A statement is multi-line,
+                 so bare Enter must keep inserting a newline. */
+              if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+                event.preventDefault()
+                onRun()
+              }
+            },
           }),
         ),
         h(
@@ -6825,11 +6858,13 @@ window.__ModuleLoader__.load({
             'button',
             {
               type: 'button',
-              className: 'dbmcp-btn is-small is-primary',
+              className: 'dbmcp-btn is-primary dbmcp-sql-run',
+              title: t('sql.runKeyHint'),
               disabled: busy || ticked.length === 0,
               onClick: () => onRun(),
             },
-            busy ? t('sql.running') : t('sql.run'),
+            h('span', null, busy ? t('sql.running') : t('sql.run')),
+            h('kbd', { className: 'dbmcp-kbd' }, t('sql.runKey')),
           ),
           ...cardFoldButtons(),
         ),

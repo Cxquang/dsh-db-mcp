@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 const here = path.dirname(fileURLToPath(import.meta.url))
 const source = fs.readFileSync(path.join(here, '..', 'client.js'), 'utf8')
 const hostSource = fs.readFileSync(path.join(here, '..', 'src', 'host.js'), 'utf8')
+const styleSource = fs.readFileSync(path.join(here, '..', 'client.parts', 'style.js'), 'utf8')
 
 const ReactStub = {
   Fragment: 'fragment',
@@ -3854,6 +3855,39 @@ if (typeof SqlPanel !== 'function') {
       /dbmcp-sql-text/.test(String((boxes[0] || { props: {} }).props.className)),
       String((boxes[0] || { props: {} }).props.className),
     )
+    /* The one control that runs a statement used to be the same size and weight
+       as the two fold switches beside it, so the row read as three peer buttons
+       and only one of them did anything. It is the page's primary action, so it
+       is drawn as one: bigger than the switches, and it says how to run without
+       clicking. */
+    const runButton = collect(plain, (node) => node.type === 'button' && texts(node).includes('sql.run'))[0]
+    check(
+      'sql page: the run button is the primary action, not a small one',
+      runButton && /dbmcp-btn/.test(String(runButton.props.className)) &&
+        /is-primary/.test(String(runButton.props.className)) &&
+        !/is-small/.test(String(runButton.props.className)),
+      String((runButton || { props: {} }).props.className),
+    )
+    check(
+      'sql page: the run button carries its own class',
+      runButton && /dbmcp-sql-run/.test(String(runButton.props.className)),
+      String((runButton || { props: {} }).props.className),
+    )
+    check(
+      'sql page: the run button says how to run without it',
+      collect(runButton, (node) => node.type === 'kbd').length === 1 &&
+        texts(runButton).includes('sql.runKey'),
+      texts(runButton).join('|'),
+    )
+    /* Ctrl+Enter in the box runs, so a reader who is typing never has to leave
+       the keyboard. The box owns no other key yet; Task 5 adds the completion
+       keys, and this check must keep passing after it does. */
+    check(
+      'sql page: Ctrl+Enter in the statement box runs the statement',
+      /\(event\) =>/.test(String((boxes[0] || { props: {} }).props.onKeyDown)) &&
+        /event\.ctrlKey \|\| event\.metaKey/.test(String((boxes[0] || { props: {} }).props.onKeyDown)) &&
+        /onRun\(\)/.test(String((boxes[0] || { props: {} }).props.onKeyDown)),
+    )
     /* Two sources, two boxes: the picker is the sources themselves, not a
        second naming scheme. */
     check(
@@ -3894,6 +3928,12 @@ if (typeof SqlPanel !== 'function') {
       emptyLines.join('|'),
     )
   }
+  check(
+    'sql page: the run button is drawn bigger than the fold switches',
+    /\.dbmcp-sql-run \{/.test(styleSource) &&
+      /\.dbmcp-sql-run \{[^}]*font-size: 14px/.test(styleSource) &&
+      /\.dbmcp-sql-run \{[^}]*padding: 9px 18px/.test(styleSource),
+  )
 
   /* The picker has a search of its own, and it changes what the two tick
      buttons mean: they act on the rows on screen. A "Tick all" that quietly
@@ -4192,7 +4232,7 @@ if (typeof SqlPanel !== 'function') {
     check(
       'sql page: the card pair sits beside Run and the list pair beside the ticks',
       withCards.length === 1 &&
-        withCards[0].includes('sql.run') &&
+        withCards[0].some((labels) => labels.startsWith('sql.run')) &&
         withPicks.length === 1 &&
         withPicks[0].includes('sql.pickAll'),
       `${withCards.map((l) => l.join('+')).join(' | ')} / ${withPicks.map((l) => l.join('+')).join(' | ')}`,

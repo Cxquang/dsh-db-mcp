@@ -287,6 +287,27 @@
         padding: 3px 9px;
         border-radius: 7px;
       }
+      /* The statement's run control is the page's primary action, so it is drawn
+         at the size of an action rather than of a toolbar switch. The key hint
+         rides inside it: a reader who never clicks it still learns Ctrl+Enter. */
+      .dbmcp-sql-run {
+        font-size: 14px;
+        padding: 9px 18px;
+        border-radius: 9px;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .dbmcp-kbd {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 11px;
+        font-weight: 400;
+        padding: 1px 6px;
+        border-radius: 5px;
+        border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+        opacity: 0.75;
+      }
       .dbmcp-btn.is-plain {
         border-color: transparent;
         background: transparent;
