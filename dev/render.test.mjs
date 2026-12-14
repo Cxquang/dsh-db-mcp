@@ -6048,6 +6048,33 @@ if (typeof SqlPanel !== 'function') {
     coldTree && texts(coldTree).includes('sql.suggestCold'),
     coldTree ? texts(coldTree).join('|') : 'no tree',
   )
+  /* A cold source is the one note whose advice ("open the data sources page
+     once") can be acted on inside the box, so the note carries a retry — and it
+     retries that source, not the whole catalog. */
+  {
+    const asked = []
+    const retryTree = sqlPaint('suggest cold retry', {
+      t,
+      sources: shards,
+      statement: 'sel',
+      suggestOpen: true,
+      suggestItems: [{ kind: 'keyword', name: 'select', detail: '', insert: 'select', start: 0, end: 3 }],
+      suggestNotes: [{ kind: 'cold', source: 'shard-b', table: '' }],
+      onRetrySource: (source) => asked.push(String(source)),
+    })
+    const retry = retryTree
+      ? collect(retryTree, (node) => node.type === 'button' && texts(node).includes('sql.suggestRetry'))[0]
+      : null
+    check('sql page: a cold source offers a retry', Boolean(retry), retryTree ? texts(retryTree).join('|') : 'no tree')
+    if (retry) {
+      retry.props.onMouseDown({ preventDefault: () => {} })
+      check('sql page: the cold retry names its own source', asked.join(',') === 'shard-b', asked.join(','))
+    }
+    check(
+      'sql page: a cold note is not a candidate either',
+      retryTree && collect(retryTree, (node) => node.props.role === 'option').length === 1,
+    )
+  }
   /* The one tree that holds a candidate and a note at once: the note must not
      be an option, or the arrows would step onto a line that cannot be taken. */
   check(
@@ -6229,11 +6256,22 @@ check(
   /sqlSuggest\(\{/.test(appSource) && /suggestItems: /.test(appSource),
   '',
 )
-/* Accepting is a splice, and the splice is the one place `sm.sm.id` could come
-   from: the range must come from the suggestion, never from the caret alone. */
+/* Accepting is a splice, and the splice is the one place the range could come
+   from the wrong place: it must be taken from the suggestion, and it must be
+   clamped to the box. A suggestion computed against a shorter statement than
+   the box now holds would otherwise splice past its end and throw away text. */
 check(
   'sql page: accepting a completion replaces the range the suggestion gave',
-  /slice\(0, item\.start\)/.test(appSource) && /slice\(item\.end\)/.test(appSource) && /item\.insert/.test(appSource),
+  /Math\.min\(sqlStatement\.length, Number\(item\.start\)/.test(appSource) &&
+    /Math\.min\(sqlStatement\.length, Number\(item\.end\)/.test(appSource) &&
+    /sqlStatement\.slice\(0, start\)/.test(appSource) &&
+    /sqlStatement\.slice\(end\)/.test(appSource) &&
+    /item\.insert/.test(appSource),
+  '',
+)
+check(
+  'sql page: accepting a completion keeps the box and the caret in step',
+  /setSqlCaret\(start \+ insert\.length\)/.test(appSource) && /remember\('sqlStatement'/.test(appSource),
   '',
 )
 check(
@@ -6241,10 +6279,146 @@ check(
   /setSqlSuggestDismissed\(false\)/.test(appSource),
   '',
 )
-const wired = render('sql page wired', () =>
-  MainPanel({ t: (key) => key, useResource: undefined, useWorkspaces: undefined }),
+
+// One cache-map rule decides whether a source is asked again, and getting it
+// wrong is invisible until the reader hits a source whose cache read failed:
+// "has an entry" is not "has an answer". A `missing` entry means the read said
+// it had nothing cached — the honest answer, and the one a retry has to be able
+// to leave behind.
+{
+  const { sqlCatalogWanted, sqlNeedsUnique } = mod.__test
+  check(
+    'sql page: the catalog rules are exported',
+    typeof sqlCatalogWanted === 'function' && typeof sqlNeedsUnique === 'function',
+  )
+  check(
+    'sql page: a source never read is wanted',
+    sqlCatalogWanted(['one'], {}).join(',') === 'one',
+  )
+  check(
+    'sql page: a source that answered is not asked again',
+    sqlCatalogWanted(['one'], { one: { tables: [{ name: 'stock_move' }], truncated: false } }).length === 0,
+    JSON.stringify(sqlCatalogWanted(['one'], { one: { tables: [{ name: 'stock_move' }], truncated: false } })),
+  )
+  check(
+    'sql page: a source whose cache read failed is asked again',
+    sqlCatalogWanted(['one'], { one: { tables: [], truncated: false, missing: true } }).join(',') === 'one',
+  )
+  check(
+    'sql page: a source that answered nothing still counts as answered when the flag is absent',
+    sqlCatalogWanted(['one'], { one: { tables: [] } }).length === 0,
+    JSON.stringify(sqlCatalogWanted(['one'], { one: { tables: [] } })),
+  )
+  check(
+    'sql page: one table under two aliases is one column read',
+    sqlNeedsUnique([
+      { source: 'one', table: 'stock_move' },
+      { source: 'one', table: 'stock_move' },
+      { source: 'one', table: 'ledger' },
+    ]).length === 2,
+    String(
+      sqlNeedsUnique([
+        { source: 'one', table: 'stock_move' },
+        { source: 'one', table: 'stock_move' },
+        { source: 'one', table: 'ledger' },
+      ]).length,
+    ),
+  )
+  check(
+    'sql page: the same table on two sources is two column reads',
+    sqlNeedsUnique([
+      { source: 'one', table: 'stock_move' },
+      { source: 'two', table: 'stock_move' },
+    ]).length === 2,
+  )
+}
+
+// The remembered tab has to actually open the SQL page, and the page's run is
+// gated on that tab value — so the wiring checks below would mean nothing
+// against a panel sitting on the source list. It cannot be checked by counting
+// a textarea: the body of every tab waits for the source list to load, and the
+// stub React never runs an effect, so the panel stays on its loading line. The
+// selected tab is the part that is drawn either way.
+{
+  const bag = new Map([['dsh-db-mcp:panel', JSON.stringify({ tab: 'sql' })]])
+  globalThis.localStorage = {
+    getItem: (key) => (bag.has(key) ? bag.get(key) : null),
+    setItem: (key, value) => bag.set(key, String(value)),
+    removeItem: (key) => bag.delete(key),
+  }
+  const wired = render('sql page wired', () =>
+    MainPanel({ t: (key) => key, useResource: undefined, useWorkspaces: undefined }),
+  )
+  check('sql page: the page still paints with the completion wired in', wired !== null, 'threw')
+  const chosen = wired
+    ? collect(wired, (node) => node.type === 'button' && node.props.role === 'tab' && node.props['aria-selected'] === true)
+    : []
+  check(
+    'sql page: the remembered SQL tab is the one that opens',
+    chosen.length === 1 && texts(chosen[0]).join('') === 'tab.sql',
+    chosen.map((node) => texts(node).join('')).join('|'),
+  )
+  delete globalThis.localStorage
+}
+
+// The two retries are the panel's, not the presentational page's: the page is
+// handed a function for each, so a failed column read and a cold catalog can be
+// asked for again without the page knowing where the data lives.
+check(
+  'sql page: both retries are wired from the page to the panel',
+  /onRetryColumns: retrySqlColumns/.test(appSource) && /onRetrySource: retrySqlCatalog/.test(appSource),
+  '',
 )
-check('sql page: the page still paints with the completion wired in', wired !== null, 'threw')
+
+/* A describe that fails answers 200 with `ok: false`, and `apiGet` only throws
+   on a bad status. Reading `columns` without the flag cached "this table has no
+   columns" — the one answer that draws no note and offers no retry. The rule is
+   pinned by behaviour, not by searching the source: `payload.ok === false`
+   appears at twenty other call sites, so a text check kept passing against a
+   file that had lost this one. */
+{
+  const { sqlColumnRead } = mod.__test
+  check('sql page: the describe rule is exported', typeof sqlColumnRead === 'function')
+  if (typeof sqlColumnRead === 'function') {
+    check('sql page: a failed describe is an error', Boolean(sqlColumnRead({ ok: false, error: { code: 'x' } }).error))
+    /* The reason has to survive the rule: "no such table" and "permission
+       denied" are the same blank column list and different things to do about
+       it, and the note can only say which if the rule keeps the envelope. */
+    check(
+      'sql page: a failed describe keeps what the server said',
+      (() => {
+        const sent = { code: 'table.missing', message: 'no such table' }
+        const read = sqlColumnRead({ ok: false, error: sent })
+        return read.error === sent
+      })(),
+      JSON.stringify(sqlColumnRead({ ok: false, error: { code: 'table.missing' } })),
+    )
+    check('sql page: a describe with no columns is an error', sqlColumnRead({ ok: true, columns: [] }).error === true)
+    check('sql page: a missing reply is an error', sqlColumnRead(null).error === true && sqlColumnRead(undefined).error === true)
+    const good = sqlColumnRead({ ok: true, columns: [{ name: 'id', type: 'bigint' }, { name: 'sku', type: 'varchar' }] })
+    check(
+      'sql page: a describe with columns maps name to type',
+      !good.error && good.columns.id === 'bigint' && good.columns.sku === 'varchar',
+      JSON.stringify(good),
+    )
+    check(
+      'sql page: a nameless column is dropped rather than stored under an empty key',
+      Object.keys(sqlColumnRead({ ok: true, columns: [{ name: '', type: 'x' }, { name: 'id', type: 'int' }] }).columns).join(',') === 'id',
+    )
+    /* The reply the route actually sends for a table it could not read has no
+       `columns` at all — the earlier code read that as an empty map and cached
+       it. */
+    check(
+      'sql page: a failed describe with no columns field is an error',
+      Boolean(sqlColumnRead({ ok: false, datasource: 'a', table: 't', error: { code: 'table.missing' } }).error),
+    )
+  }
+}
+check(
+  'sql page: retrying the catalog asks the source again',
+  /setSqlCatalogRetry\(\(count\) => count \+ 1\)/.test(appSource) && /sqlCatalogRetry\]/.test(appSource),
+  '',
+)
 
 // the component's own header still took a min-height plus a bottom margin when
 // it rendered empty — about thirty pixels of nothing above the list.

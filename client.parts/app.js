@@ -1270,6 +1270,59 @@
       return { open, items: kept, notes, needs, word, start: at.start, end: at.end }
     }
 
+    /* Which ticked sources the page still owes a catalog read. An id with no
+       entry has never been asked for; an entry carrying `missing` was asked and
+       said it had nothing cached, so it is asked again only when something
+       drops the entry — a retry, or a new tick. Written as a function because
+       the effect's correctness rests on it: "has an entry" is not the same
+       question as "has an answer", and reading the first one for the second
+       left a failed source terminal until the page was reloaded. */
+    function sqlCatalogWanted(ids, sources) {
+      const list = Array.isArray(ids) ? ids : []
+      const held = sources && typeof sources === 'object' ? sources : {}
+      return list.filter((id) => {
+        const entry = held[id]
+        return !entry || entry.missing === true
+      })
+    }
+
+    /* Two aliases of one table ask for one column list. Deduplicating here
+       rather than in the effect keeps the rule next to the shape it is about —
+       `needs` is a list of `{source, table}` pairs, and two of them naming the
+       same table are one read. */
+    function sqlNeedsUnique(needs) {
+      const seen = new Set()
+      const kept = []
+      for (const need of Array.isArray(needs) ? needs : []) {
+        const key = String((need && need.source) || '') + '\u0000' + String((need && need.table) || '')
+        if (seen.has(key)) continue
+        seen.add(key)
+        kept.push(need)
+      }
+      return kept
+    }
+
+    /* What a describe reply is worth. The route answers 200 for a table it could
+       not read, with `ok: false`, and `apiGet` only throws on a bad status — so
+       a caller that reads `columns` without this rule caches "this table has no
+       columns", which is the one answer that draws no note, offers no retry and
+       stays wrong until the page is reloaded. A reply with no columns is a
+       failure too: every table has at least one.
+       The failure keeps whatever the server said, because the note has to be
+       able to say *why* — "no such table" and "permission denied" are the same
+       blank list and different things to do about it. */
+    function sqlColumnRead(payload) {
+      if (!payload || typeof payload !== 'object') return { error: true }
+      if (payload.ok === false) return { error: payload.error || true }
+      const columns = {}
+      for (const entry of Array.isArray(payload.columns) ? payload.columns : []) {
+        const name = String((entry && entry.name) || '')
+        if (name) columns[name] = String((entry && entry.type) || '')
+      }
+      if (!Object.keys(columns).length) return { error: true }
+      return { columns }
+    }
+
     /* The candidate list. Presentational like its parent: which candidates
        exist, and which one is highlighted, are both props. It draws three
        kinds of row and only one of them can be chosen — a loading line, a
@@ -1284,6 +1337,7 @@
       const index = Number(props.index) || 0
       const onAccept = props.onAccept || ignoreSql
       const onRetry = props.onRetry || ignoreSql
+      const onRetrySource = props.onRetrySource || ignoreSql
       /* The click lands on the list, which takes the focus out of the box, which
          closes the list — so the press is taken on `mousedown` and the default
          (the focus change) is cancelled. */
@@ -1339,6 +1393,18 @@
               'p',
               { key, className: 'dbmcp-hint dbmcp-sql-suggest-note' },
               fmt(t('sql.suggestCold'), { source: String(note.source) }),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'dbmcp-btn is-small is-plain',
+                  onMouseDown: (event) => {
+                    if (event && event.preventDefault) event.preventDefault()
+                    onRetrySource(String(note.source))
+                  },
+                },
+                t('sql.suggestRetry'),
+              ),
             )
           if (note.kind === 'truncated')
             return h(
@@ -1440,6 +1506,7 @@
       const onForce = props.onForce || ignoreSql
       const onAccept = props.onAccept || ignoreSql
       const onRetryColumns = props.onRetryColumns || ignoreSql
+      const onRetrySource = props.onRetrySource || ignoreSql
       const reportCaret = (event) => {
         const target = event && event.target
         if (target && typeof target.selectionStart === 'number') onCaret(target.selectionStart)
@@ -1743,6 +1810,7 @@
                   index: suggestIndex,
                   onAccept,
                   onRetry: onRetryColumns,
+                  onRetrySource,
                 })
               : null,
           ),
@@ -4780,6 +4848,10 @@ function groupTables(tables) {
       /* Table names, per ticked source, read from the host's cache. Fetched on
          entering the page and whenever the ticks change — never on a keystroke. */
       const [sqlCatalog, setSqlCatalog] = React.useState({ sources: {} })
+      /* A retry pressed on a source that has nothing cached does not change the
+         missing list — it was missing before and it is missing after — so the
+         pressed count is the change the effect keys on. */
+      const [sqlCatalogRetry, setSqlCatalogRetry] = React.useState(0)
       /* Columns, per (source, table). A session cache: the point of it is that a
          table is described once, however many times its name is typed. */
       const [sqlColumns, setSqlColumns] = React.useState({})
@@ -4798,8 +4870,9 @@ function groupTables(tables) {
         setSqlSort({ key: '', descending: false })
         setSqlFilter('')
         setSqlFoldedCards([])
-        /* The question the list was answering is answered: a result is on
-           screen, so the list folds out of its way. */
+        /* The run is over, so the list folds out of the way — an answer, a page
+           of failures, or a transport error all end the same way, and the next
+           edit or caret move brings the list back. */
         setSqlSuggestDismissed(true)
       }
       const [sqlBusy, setSqlBusy] = React.useState(false)
@@ -6881,8 +6954,13 @@ function groupTables(tables) {
           const got = (payload && payload.sources) || {}
           setSqlCatalog((current) => ({ sources: { ...(current.sources || {}), ...got } }))
         } catch {
-          /* A page that cannot read the cache still runs statements. The list
-             stays empty, and each ticked source says it has nothing cached. */
+          /* A page that cannot read the cache still runs statements. What is
+             written down here is the honest answer — this source has no table
+             names to offer — and it is also the thing that stops the effect
+             from asking again on every render. The note that carries it holds
+             a retry, because the advice it gives ("open the data sources page
+             once") fills the cache on disk and a retry is then the only way to
+             see it without reloading the page. */
           setSqlCatalog((current) => {
             const next = { ...(current.sources || {}) }
             for (const id of wanted) if (!next[id]) next[id] = { tables: [], truncated: false, missing: true }
@@ -6891,17 +6969,36 @@ function groupTables(tables) {
         }
       }
 
+      /* Dropping the entry puts the id back among the missing, and bumping the
+         counter makes that a change the effect can see even when the read
+         answers with the same "nothing cached" as last time. One press is one
+         request; a source that will never answer costs one per press, which is
+         the reader's own doing. */
+      const retrySqlCatalog = (source) => {
+        const id = String(source)
+        setSqlCatalog((current) => {
+          const next = { ...(current.sources || {}) }
+          delete next[id]
+          return { sources: next }
+        })
+        setSqlCatalogRetry((count) => count + 1)
+      }
+
       const loadSqlColumns = async (source, table) => {
         const key = String(source) + '\u0000' + String(table)
         setSqlColumns((current) => (current[key] ? current : { ...current, [key]: { loading: true } }))
         try {
           const payload = await apiGet('/schema?datasource=' + encodeURIComponent(String(source)) + '&table=' + encodeURIComponent(String(table)))
-          const columns = {}
-          for (const entry of Array.isArray(payload && payload.columns) ? payload.columns : []) {
-            const name = String((entry && entry.name) || '')
-            if (name) columns[name] = String((entry && entry.type) || '')
+          /* The rule lives in `sqlColumnRead`: a `ok: false` reply and an empty
+             column list are both failures, and both must land as a note with a
+             retry rather than as "this table has no columns". */
+          const read = sqlColumnRead(payload)
+          if (read.error) {
+            const text = failureText(t, read.error === true ? {} : read.error, t('sql.suggestErrorShort'))
+            setSqlColumns((current) => ({ ...current, [key]: { error: text } }))
+            return
           }
-          setSqlColumns((current) => ({ ...current, [key]: { columns } }))
+          setSqlColumns((current) => ({ ...current, [key]: { columns: read.columns } }))
         } catch (error) {
           const body = (error && error.payload) || {}
           const text = failureText(t, body.error || body, body.message || (error && error.message) || '')
@@ -6959,40 +7056,32 @@ function groupTables(tables) {
       })
       const sqlSuggestOpen = sqlSuggestDismissed ? false : sqlSuggestion.open
       const sqlSuggestAt = Math.max(0, Math.min(sqlSuggestion.items.length - 1, sqlSuggestIndex))
-      /* Which catalog ids are still waiting on a read. A catalog entry carries
-         its own `missing` flag when the read failed, so that is what stops this
-         effect from asking the same source again on every render. The missing
-         ids are part of the dependency string as well: once a tick is added
-         while the tab is already `sql`, the tick string changes and the effect
-         fires, and if a source's entry were ever dropped the missing string
-         changes and it is asked for again. `tab`, not `state.tab`: the active
-         tab is derived from `view.mode`, so `state.tab` would always be
-         undefined and switching into the page would never re-run this. */
-      const sqlCatalogMissing = sqlTargetsFor(sqlTicked, sources).filter(
-        (id) => !(id in (sqlCatalog.sources || {})),
-      )
+      /* Which catalog ids are still waiting on a read. A source whose read
+         failed carries `missing: true`, so it is not asked again on every
+         render; the missing ids are in the dependency string as well, so that
+         a tick added while the tab is already `sql` fires this, and so that
+         `retrySqlCatalog` — which drops the entry — fires it again. `tab`, not
+         `state.tab`: the active tab is derived from `view.mode`, and
+         `state.tab` would always be undefined, so switching into the page
+         would never re-run this. */
+      const sqlCatalogMissing = sqlCatalogWanted(sqlTargetsFor(sqlTicked, sources), sqlCatalog.sources)
       React.useEffect(() => {
         if (tab !== 'sql') return
         if (sqlCatalogMissing.length) void loadSqlCatalog(sqlCatalogMissing)
-      }, [tab, sqlTicked.join(','), sources.length, sqlCatalogMissing.join(',')])
+      }, [tab, sqlTicked.join(','), sources.length, sqlCatalogMissing.join(','), sqlCatalogRetry])
       /* Columns: only for what the last suggestion said was missing. `needs` is
          empty while a table is loading or has failed, so this cannot loop. */
       React.useEffect(() => {
-        for (const need of sqlSuggestion.needs) void loadSqlColumns(need.source, need.table)
+        for (const need of sqlNeedsUnique(sqlSuggestion.needs)) void loadSqlColumns(need.source, need.table)
       }, [sqlSuggestion.needs.map((need) => need.source + '\u0000' + need.table).join('|')])
 
       const acceptSqlSuggestion = (item) => {
         if (!item) return
         const start = Math.max(0, Math.min(sqlStatement.length, Number(item.start) || 0))
         const end = Math.max(start, Math.min(sqlStatement.length, Number(item.end) || 0))
-        /* The suggestion's range is used exactly; the clamped pair is only for
-           a stale item whose range no longer sits inside the text. */
-        const next =
-          start === item.start && end === item.end
-            ? sqlStatement.slice(0, item.start) + String(item.insert || '') + sqlStatement.slice(item.end)
-            : sqlStatement.slice(0, start) + String(item.insert || '') + sqlStatement.slice(end)
-        setSqlStatement(next)
-        setSqlCaret(start + String(item.insert || '').length)
+        const insert = String(item.insert || '')
+        remember('sqlStatement', setSqlStatement)(sqlStatement.slice(0, start) + insert + sqlStatement.slice(end))
+        setSqlCaret(start + insert.length)
         setSqlSuggestIndex(0)
         setSqlSuggestDismissed(false)
         setSqlSuggestForced(false)
@@ -11876,6 +11965,10 @@ function groupTables(tables) {
           onCaret: (caret) => {
             setSqlCaret(Number(caret) || 0)
             setSqlSuggestDismissed(false)
+            /* A caret move ends the Ctrl+Space override as well. Leaving it set
+               meant the list came back on the next click anywhere in the box —
+               after the reader had already pressed Escape to close it. */
+            setSqlSuggestForced(false)
           },
           onSuggestIndex: setSqlSuggestIndex,
           onDismiss: () => setSqlSuggestDismissed(true),
@@ -11885,6 +11978,7 @@ function groupTables(tables) {
           },
           onAccept: acceptSqlSuggestion,
           onRetryColumns: retrySqlColumns,
+          onRetrySource: retrySqlCatalog,
           onRun: () => {
             void runSql()
           },
@@ -12586,6 +12680,12 @@ function groupTables(tables) {
         /* What the dropdown offers, and the vocabulary it offers from. */
         sqlRank,
         sqlSuggest,
+        /* Which sources the page still owes a catalog read, and which column
+           reads are one read. Both are the wiring's own rules, so they are
+           checked without a browser. */
+        sqlCatalogWanted,
+        sqlNeedsUnique,
+        sqlColumnRead,
         SQL_KEYWORDS,
         /* The merged table's ordering and its filtered view — pure functions, so
            the rules are testable without a browser. */
