@@ -10,6 +10,7 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const source = fs.readFileSync(path.join(here, '..', 'client.js'), 'utf8')
 const hostSource = fs.readFileSync(path.join(here, '..', 'src', 'host.js'), 'utf8')
 const styleSource = fs.readFileSync(path.join(here, '..', 'client.parts', 'style.js'), 'utf8')
+const appSource = fs.readFileSync(path.join(here, '..', 'client.parts', 'app.js'), 'utf8')
 
 const ReactStub = {
   Fragment: 'fragment',
@@ -6208,6 +6209,42 @@ if (typeof SqlPanel !== 'function') {
     )
   }
 }
+
+/* The page owns every effect; the panel owns none. These are structural: the
+   stub React never runs an effect, so what can be checked here is that the
+   wiring exists and is pointed at the right routes. The behaviour it drives is
+   already pinned by the pure-function checks above. */
+check(
+  'sql page: the page asks the host for the ticked sources’ table names',
+  /apiGet\('\/sql\/catalog\?datasources='/.test(appSource),
+  '',
+)
+check(
+  'sql page: a column is read through the existing schema route',
+  /apiGet\('\/schema\?datasource='/.test(appSource) && /&table=/.test(appSource),
+  '',
+)
+check(
+  'sql page: the page decides the completion, the panel only draws it',
+  /sqlSuggest\(\{/.test(appSource) && /suggestItems: /.test(appSource),
+  '',
+)
+/* Accepting is a splice, and the splice is the one place `sm.sm.id` could come
+   from: the range must come from the suggestion, never from the caret alone. */
+check(
+  'sql page: accepting a completion replaces the range the suggestion gave',
+  /slice\(0, item\.start\)/.test(appSource) && /slice\(item\.end\)/.test(appSource) && /item\.insert/.test(appSource),
+  '',
+)
+check(
+  'sql page: an edit or a caret move un-dismisses the list',
+  /setSqlSuggestDismissed\(false\)/.test(appSource),
+  '',
+)
+const wired = render('sql page wired', () =>
+  MainPanel({ t: (key) => key, useResource: undefined, useWorkspaces: undefined }),
+)
+check('sql page: the page still paints with the completion wired in', wired !== null, 'threw')
 
 // the component's own header still took a min-height plus a bottom margin when
 // it rendered empty — about thirty pixels of nothing above the list.

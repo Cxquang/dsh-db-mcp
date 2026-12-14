@@ -4774,6 +4774,20 @@ function groupTables(tables) {
       /* Which source cards are folded shut. Like the sort, this describes the
          answer on screen; the next run replaces the cards, so it starts empty. */
       const [sqlFoldedCards, setSqlFoldedCards] = React.useState([])
+      /* Where the caret is, so the completion can be computed from the same
+         render that draws the text. Not persisted: it describes one cursor. */
+      const [sqlCaret, setSqlCaret] = React.useState(0)
+      /* Table names, per ticked source, read from the host's cache. Fetched on
+         entering the page and whenever the ticks change — never on a keystroke. */
+      const [sqlCatalog, setSqlCatalog] = React.useState({ sources: {} })
+      /* Columns, per (source, table). A session cache: the point of it is that a
+         table is described once, however many times its name is typed. */
+      const [sqlColumns, setSqlColumns] = React.useState({})
+      const [sqlSuggestIndex, setSqlSuggestIndex] = React.useState(0)
+      /* Closed by Escape, and by nothing else: the next edit or caret move
+         reopens it, because the reader is typing again. */
+      const [sqlSuggestDismissed, setSqlSuggestDismissed] = React.useState(false)
+      const [sqlSuggestForced, setSqlSuggestForced] = React.useState(false)
       const setSqlResult = (value) => {
         keepResult('sql', value)
         setSqlResultState(value)
@@ -4784,6 +4798,9 @@ function groupTables(tables) {
         setSqlSort({ key: '', descending: false })
         setSqlFilter('')
         setSqlFoldedCards([])
+        /* The question the list was answering is answered: a result is on
+           screen, so the list folds out of its way. */
+        setSqlSuggestDismissed(true)
       }
       const [sqlBusy, setSqlBusy] = React.useState(false)
       const [sqlError, setSqlError] = React.useState(null)
@@ -6853,6 +6870,45 @@ function groupTables(tables) {
        * cannot tell, and a control that guessed would either block a safe read or
        * wave through a write. `false` is the honest answer, and the server
        * ignores the flag for a statement that needs no confirmation. */
+      /* Catalog and column reads for the completion. Neither is part of the
+         statement's action: the catalog comes from the host's on-disk table
+         cache, and a column list is the existing schema route. */
+      const loadSqlCatalog = async (ids) => {
+        const wanted = Array.isArray(ids) ? ids.filter(Boolean) : []
+        if (!wanted.length) return
+        try {
+          const payload = await apiGet('/sql/catalog?datasources=' + wanted.map(encodeURIComponent).join(','))
+          const got = (payload && payload.sources) || {}
+          setSqlCatalog((current) => ({ sources: { ...(current.sources || {}), ...got } }))
+        } catch {
+          /* A page that cannot read the cache still runs statements. The list
+             stays empty, and each ticked source says it has nothing cached. */
+          setSqlCatalog((current) => {
+            const next = { ...(current.sources || {}) }
+            for (const id of wanted) if (!next[id]) next[id] = { tables: [], truncated: false, missing: true }
+            return { sources: next }
+          })
+        }
+      }
+
+      const loadSqlColumns = async (source, table) => {
+        const key = String(source) + '\u0000' + String(table)
+        setSqlColumns((current) => (current[key] ? current : { ...current, [key]: { loading: true } }))
+        try {
+          const payload = await apiGet('/schema?datasource=' + encodeURIComponent(String(source)) + '&table=' + encodeURIComponent(String(table)))
+          const columns = {}
+          for (const entry of Array.isArray(payload && payload.columns) ? payload.columns : []) {
+            const name = String((entry && entry.name) || '')
+            if (name) columns[name] = String((entry && entry.type) || '')
+          }
+          setSqlColumns((current) => ({ ...current, [key]: { columns } }))
+        } catch (error) {
+          const body = (error && error.payload) || {}
+          const text = failureText(t, body.error || body, body.message || (error && error.message) || '')
+          setSqlColumns((current) => ({ ...current, [key]: { error: text } }))
+        }
+      }
+
       const runSql = async () => {
         const sqlTargets = sqlTargetsFor(sqlTicked, sources)
         if (!sqlTargets.length) {
@@ -6889,6 +6945,66 @@ function groupTables(tables) {
         } finally {
           setSqlBusy(false)
         }
+      }
+
+      /* One pure call decides the whole list; the page only performs the two
+         side effects it asks for. `forced` is Ctrl+Space, `dismissed` is Escape,
+         and everything else is derived from the text and the caret. */
+      const sqlSuggestion = sqlSuggest({
+        text: sqlStatement,
+        caret: sqlCaret,
+        catalog: sqlCatalog,
+        columns: sqlColumns,
+        forced: sqlSuggestForced,
+      })
+      const sqlSuggestOpen = sqlSuggestDismissed ? false : sqlSuggestion.open
+      const sqlSuggestAt = Math.max(0, Math.min(sqlSuggestion.items.length - 1, sqlSuggestIndex))
+      /* Which catalog ids are still waiting on a read. A catalog entry carries
+         its own `missing` flag when the read failed, so that is what stops this
+         effect from asking the same source again on every render. The missing
+         ids are part of the dependency string as well: once a tick is added
+         while the tab is already `sql`, the tick string changes and the effect
+         fires, and if a source's entry were ever dropped the missing string
+         changes and it is asked for again. `tab`, not `state.tab`: the active
+         tab is derived from `view.mode`, so `state.tab` would always be
+         undefined and switching into the page would never re-run this. */
+      const sqlCatalogMissing = sqlTargetsFor(sqlTicked, sources).filter(
+        (id) => !(id in (sqlCatalog.sources || {})),
+      )
+      React.useEffect(() => {
+        if (tab !== 'sql') return
+        if (sqlCatalogMissing.length) void loadSqlCatalog(sqlCatalogMissing)
+      }, [tab, sqlTicked.join(','), sources.length, sqlCatalogMissing.join(',')])
+      /* Columns: only for what the last suggestion said was missing. `needs` is
+         empty while a table is loading or has failed, so this cannot loop. */
+      React.useEffect(() => {
+        for (const need of sqlSuggestion.needs) void loadSqlColumns(need.source, need.table)
+      }, [sqlSuggestion.needs.map((need) => need.source + '\u0000' + need.table).join('|')])
+
+      const acceptSqlSuggestion = (item) => {
+        if (!item) return
+        const start = Math.max(0, Math.min(sqlStatement.length, Number(item.start) || 0))
+        const end = Math.max(start, Math.min(sqlStatement.length, Number(item.end) || 0))
+        /* The suggestion's range is used exactly; the clamped pair is only for
+           a stale item whose range no longer sits inside the text. */
+        const next =
+          start === item.start && end === item.end
+            ? sqlStatement.slice(0, item.start) + String(item.insert || '') + sqlStatement.slice(item.end)
+            : sqlStatement.slice(0, start) + String(item.insert || '') + sqlStatement.slice(end)
+        setSqlStatement(next)
+        setSqlCaret(start + String(item.insert || '').length)
+        setSqlSuggestIndex(0)
+        setSqlSuggestDismissed(false)
+        setSqlSuggestForced(false)
+      }
+
+      const retrySqlColumns = (source, table) => {
+        const key = String(source) + '\u0000' + String(table)
+        setSqlColumns((current) => {
+          const next = { ...current }
+          delete next[key]
+          return next
+        })
       }
 
       /* How long one statement may run, edited in seconds even though the file
@@ -11722,7 +11838,11 @@ function groupTables(tables) {
           busy: sqlBusy,
           result: sqlResult,
           error: sqlError,
-          onChange: remember('sqlStatement', setSqlStatement),
+          onChange: (text) => {
+            remember('sqlStatement', setSqlStatement)(text)
+            setSqlSuggestForced(false)
+            setSqlSuggestDismissed(false)
+          },
           onRows: remember('sqlRows', setSqlRows),
           onConsent: remember('sqlConsentOn', setSqlConsentOn),
           onTicked,
@@ -11749,6 +11869,22 @@ function groupTables(tables) {
               folded ? answers.map((entry, index) => String(((entry.datasource || {}).id) || index)) : [],
             )
           },
+          suggestItems: sqlSuggestion.items,
+          suggestNotes: sqlSuggestion.notes,
+          suggestOpen: sqlSuggestOpen,
+          suggestIndex: sqlSuggestAt,
+          onCaret: (caret) => {
+            setSqlCaret(Number(caret) || 0)
+            setSqlSuggestDismissed(false)
+          },
+          onSuggestIndex: setSqlSuggestIndex,
+          onDismiss: () => setSqlSuggestDismissed(true),
+          onForce: () => {
+            setSqlSuggestForced(true)
+            setSqlSuggestDismissed(false)
+          },
+          onAccept: acceptSqlSuggestion,
+          onRetryColumns: retrySqlColumns,
           onRun: () => {
             void runSql()
           },
