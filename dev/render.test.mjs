@@ -3935,6 +3935,33 @@ if (typeof SqlPanel !== 'function') {
       /\.dbmcp-btn\.dbmcp-sql-run \{[^}]*font-size: 14px/.test(styleSource) &&
       /\.dbmcp-btn\.dbmcp-sql-run \{[^}]*padding: 9px 18px/.test(styleSource),
   )
+  /* Run is disabled until at least one source is ticked and stays disabled
+     while a statement is in flight. Checked by behaviour, because the class
+     check above says nothing about the disabled attribute. */
+  {
+    const runButtonOf = (props) => {
+      const tree = sqlPaint('run disabled', { t, sources: shards, ...props })
+      return tree ? collect(tree, (node) => node.type === 'button' && /dbmcp-sql-run/.test(String(node.props.className || '')))[0] : null
+    }
+    const none = runButtonOf({ ticked: [] })
+    const one = runButtonOf({ ticked: ['shard-a'] })
+    const busy = runButtonOf({ ticked: ['shard-a'], busy: true })
+    check(
+      'sql page: run is disabled with no ticked source',
+      Boolean(none) && none.props.disabled === true,
+      JSON.stringify(none && none.props.disabled),
+    )
+    check(
+      'sql page: run is enabled with a ticked source',
+      Boolean(one) && one.props.disabled === false,
+      JSON.stringify(one && one.props.disabled),
+    )
+    check(
+      'sql page: run is disabled while a statement is in flight',
+      Boolean(busy) && busy.props.disabled === true,
+      JSON.stringify(busy && busy.props.disabled),
+    )
+  }
   /* `.dbmcp-btn.is-primary` is two classes and sets `font-weight: 500`; a
      single-class `.dbmcp-sql-run` at 0,1,0 loses to it whatever the file order,
      so the weight would silently never land. The selector has to carry both
@@ -5253,7 +5280,7 @@ if (typeof SqlPanel !== 'function') {
      columns and keywords, and the tables whose columns are still missing named
      as `needs` so the page — the only thing here allowed to fetch — knows what
      to ask for. All of it pure, so every branch is checkable without a browser. */
-  const { sqlRank, sqlSuggest, SQL_KEYWORDS } = mod.__test
+  const { sqlRank, sqlSuggest } = mod.__test
 
   check('sql completion: a prefix outranks a substring', sqlRank('st', 'stock_move') === 0 && sqlRank('ock', 'stock_move') === 1)
   check('sql completion: no hit is null', sqlRank('zzz', 'stock_move') === null)
@@ -5306,24 +5333,23 @@ if (typeof SqlPanel !== 'function') {
     dotted.items.some((item) => item.name === 'id' && item.detail === 'bigint'),
     JSON.stringify(dotted.items.map((item) => `${item.name}:${item.detail}`)),
   )
-  /* No alias, no dot: the column is written with its table's alias so the
-     statement stays valid once two tables are joined. */
   const bare = sqlSuggest({ text: 'select * from stock_move where ', caret: 31, catalog: suggestCatalog, columns: {} })
   check(
-    'sql completion: a bare column is qualified by its alias',
+    'sql completion: a bare column of an unaliased table is written as its own name',
     bare.items.some((item) => item.kind === 'column' && item.name === 'id' && item.insert === 'id'),
     JSON.stringify(bare.items.map((item) => item.insert)),
   )
-  /* The check above is named for the alias branch but `from stock_move` has no
-     alias, so it pins the no-alias fallback instead. This one pins what the name
-     promises: an aliased table in scope writes its columns as `alias.name`. */
+  /* An aliased table in scope writes its columns as `alias.name`. The caret is
+     the fixture's own length rather than a number repeated beside it: a caret
+     written as a literal drifts silently the moment the fixture is edited, and
+     a check that compares the literal back to the string proves nothing. */
   const aliasedText = 'select * from stock_move sm where '
-  check(
-    'sql completion: the aliased fixture caret sits at the end of the box',
-    aliasedText.length === 34,
-    String(aliasedText.length),
-  )
-  const aliased = sqlSuggest({ text: aliasedText, caret: 34, catalog: suggestCatalog, columns: {} })
+  const aliased = sqlSuggest({
+    text: aliasedText,
+    caret: aliasedText.length,
+    catalog: suggestCatalog,
+    columns: {},
+  })
   check(
     'sql completion: a bare column of an aliased table is qualified by the alias',
     aliased.items.some((item) => item.kind === 'column' && item.name === 'id' && item.insert === 'sm.id'),
@@ -5393,8 +5419,11 @@ if (typeof SqlPanel !== 'function') {
     JSON.stringify(forced.items.map((item) => item.kind)),
   )
   check(
-    'sql completion: the list is capped at twelve',
-    sqlSuggest({ text: 'select * from stock_move where i', caret: 32, catalog: suggestCatalog, columns: {}, forced: true }).items.length <= 12,
+    'sql completion: an open list after a table is never negative or over the cap',
+    (() => {
+      const open = sqlSuggest({ text: 'select * from stock_move where i', caret: 32, catalog: suggestCatalog, columns: {}, forced: true })
+      return open.items.length >= 1 && open.items.length <= 12
+    })(),
   )
   /* `<= 12` is satisfied by a cap of four, and by a fixture that matches
      nothing at all. A catalogue wide enough to overflow says the cap is exactly
@@ -5409,24 +5438,62 @@ if (typeof SqlPanel !== 'function') {
       `${crowded.items.length}: ${crowded.items.map((item) => item.name).join(',')}`,
     )
   }
-  check('sql completion: the keyword list is not empty', SQL_KEYWORDS.length > 20, String(SQL_KEYWORDS.length))
+  /* The keyword list is exercised where it is used — `where` typed as `wh`
+     below, `select` at the start of a box — instead of counting its entries. A
+     count of a fixture constant is satisfied by construction and can never fail
+     for a behaviour change. */
   /* A dot asks for a column, so a dot whose table the catalog has never heard of
      must ask for nothing at all. Falling through to the table list would offer
      `stock_move` after `x.` and insert `x.stock_move` where a column belongs.
      An empty scope is not rare: a cold catalog, a CTE alias and a
      schema-qualified alias all produce one. */
   const unresolvedText = 'select * from nothing_here x where x.'
-  check(
-    'sql completion: the unresolved-qualifier fixture caret sits at the end of the box',
-    unresolvedText.length === 37,
-    String(unresolvedText.length),
-  )
-  const unresolved = sqlSuggest({ text: unresolvedText, caret: 37, catalog: suggestCatalog, columns: {} })
+  const unresolved = sqlSuggest({
+    text: unresolvedText,
+    caret: unresolvedText.length,
+    catalog: suggestCatalog,
+    columns: {},
+  })
   check(
     'sql completion: a dot on an unknown table offers nothing',
     unresolved.items.length === 0 && unresolved.open === false,
     JSON.stringify({ items: unresolved.items.map((item) => item.kind + ':' + item.name), open: unresolved.open }),
   )
+  /* The same rule while a table IS in scope: a mistyped or foreign alias after
+     a dot must still offer nothing, instead of falling through to the whole
+     scope's columns (`x.` is not `stock_move`). */
+  {
+    const wrongAliasText = 'select * from stock_move where x.'
+    const wrongAlias = sqlSuggest({
+      text: wrongAliasText,
+      caret: wrongAliasText.length,
+      catalog: suggestCatalog,
+      columns: {},
+    })
+    check(
+      'sql completion: a dot on an alias that names no table in scope offers nothing',
+      wrongAlias.items.length === 0,
+      JSON.stringify(wrongAlias.items.map((item) => item.kind + ':' + item.name)),
+    )
+  }
+  /* Columns the catalog already holds on disk keep working when a refresh of
+     the same table failed: the failure is worth no red line while the list is
+     there, and the columns remain offered. */
+  {
+    const diskWinsText = 'select * from stock_move sm where sm.'
+    const diskWins = sqlSuggest({
+      text: diskWinsText,
+      caret: diskWinsText.length,
+      catalog: suggestCatalog,
+      columns: { 'shard-a\u0000stock_move': { error: 'boom' } },
+    })
+    check(
+      'sql completion: a failed refresh keeps the columns the catalog already held',
+      diskWins.items.some((item) => item.kind === 'column' && item.name === 'id') &&
+        !diskWins.notes.some((note) => note.kind === 'error'),
+      JSON.stringify({ items: diskWins.items.map((item) => item.name), notes: diskWins.notes }),
+    )
+  }
   /* ...but silence is only right when the catalogue was read. A source whose
      catalogue was never read explains why the alias resolves to nothing, and
      that is a different answer from "you typed the wrong alias": the reader can
@@ -5489,12 +5556,12 @@ if (typeof SqlPanel !== 'function') {
   /* The keyword branch on its own: `wh` matches `where` by prefix and nothing
      else, and a table name is not a thing that follows a table. */
   const keywordText = 'select * from stock_move wh'
-  check(
-    'sql completion: the keyword fixture caret sits at the end of the box',
-    keywordText.length === 27,
-    String(keywordText.length),
-  )
-  const keywordHit = sqlSuggest({ text: keywordText, caret: 27, catalog: suggestCatalog, columns: {} })
+  const keywordHit = sqlSuggest({
+    text: keywordText,
+    caret: keywordText.length,
+    catalog: suggestCatalog,
+    columns: {},
+  })
   check(
     'sql completion: a typed word offers the keyword it starts',
     keywordHit.items.some((item) => item.kind === 'keyword' && item.name === 'where'),
@@ -6425,12 +6492,12 @@ if (typeof SqlPanel !== 'function') {
    already pinned by the pure-function checks above. */
 check(
   'sql page: the page asks the host for the ticked sources’ table names',
-  /apiGet\('\/sql\/catalog\?datasources='/.test(appSource),
+  /apiGet\(sqlCatalogPath\(wanted\)\)/.test(appSource) && /sqlCatalogFailed\(current, wanted\)/.test(appSource),
   '',
 )
 check(
   'sql page: a column is read through the existing schema route',
-  /apiGet\('\/schema\?datasource='/.test(appSource) && /&table=/.test(appSource),
+  /apiGet\(sqlColumnPath\(source, table\)\)/.test(appSource),
   '',
 )
 check(
@@ -6462,11 +6529,101 @@ check(
  * both close at the same indent, so an indent rule would cut the first short. */
 /* These lines are matched only at the start of a line, which is what makes a
  * commented-out copy fail: `// sqlApplyCaret(...)` does not begin with the code.
- * Stripping comments first would have been the tidier idea and is wrong here —
- * the prose above these lines contains apostrophes, and a stripper that tracks
- * quotes cannot tell `page's` inside a comment from a string, so it swallows the
- * rest of the file and every check after it reads nothing. */
+ * That alone was not enough. A `/* ... *\/` block comment leaves the line's own
+ * text intact and merely wraps it, and an `if (false) { ... }` leaves the line
+ * exactly as written, so both restored the caret bug with this file still green
+ * — seven lines, every one of them the bug this branch exists to fix. Hence
+ * `codeOnly`: every line is reduced to its code before a pattern is tried
+ * against it, and a line whose code is empty satisfies nothing.
+ *
+ * It is a scanner, not a regular expression, because the prose in the parts is
+ * full of apostrophes: `page's` would open a string for anything that tracks
+ * quotes without knowing where comments end. Reading a line at a time, and
+ * carrying only one bit — "am I inside a block comment" — across lines, is
+ * enough here and cannot swallow the file. */
 const atLineStart = (pattern) => new RegExp(`(^|\\n)[ \\t]*${pattern}`)
+const codeOnly = (source) => {
+  const out = []
+  let block = false
+  for (const raw of String(source).split('\n')) {
+    let line = raw
+    if (block) {
+      const close = line.indexOf('*/')
+      if (close < 0) {
+        out.push('')
+        continue
+      }
+      line = ' '.repeat(close + 2) + line.slice(close + 2)
+      block = false
+    }
+    let kept = ''
+    let at = 0
+    while (at < line.length) {
+      const ch = line[at]
+      if (ch === '"' || ch === "'" || ch === '`') {
+        let to = at + 1
+        while (to < line.length) {
+          if (line[to] === '\\') {
+            to += 2
+            continue
+          }
+          if (line[to] === ch) {
+            to += 1
+            break
+          }
+          to += 1
+        }
+        kept += line.slice(at, to)
+        at = to
+        continue
+      }
+      if (ch === '/' && line[at + 1] === '/') break
+      if (ch === '/' && line[at + 1] === '*') {
+        const close = line.indexOf('*/', at + 2)
+        if (close < 0) {
+          block = true
+          break
+        }
+        at = close + 2
+        continue
+      }
+      kept += ch
+      at += 1
+    }
+    out.push(kept)
+  }
+  /* A block guarded by a constant false is as dead as a comment, and `if
+     (false) {` on its own line leaves every line inside it starting with the
+     code — so the start-of-line rule alone let the whole caret fix be switched
+     off without a single check moving. Only the plainly constant guards count;
+     this is not a flow analysis and must not grow into one. */
+  const DEAD_GUARD = /^(if|while)\s*\(\s*(false|0)\s*\)/
+  for (let i = 0; i < out.length; i += 1) {
+    const line = out[i]
+    if (!DEAD_GUARD.test(line)) continue
+    let depth = 0
+    let j = i
+    let opened = false
+    for (; j < out.length; j += 1) {
+      for (const ch of out[j]) {
+        if (ch === '{') {
+          depth += 1
+          opened = true
+        } else if (ch === '}') depth -= 1
+      }
+      if (opened && depth <= 0) break
+    }
+    if (!opened) {
+      /* A guard with no braces dies at the end of its own line. */
+      j = i
+    }
+    for (let k = i; k <= j; k += 1) out[k] = ''
+  }
+  return out.join('\n')
+}
+/* The two together: a pattern that must be code, not prose, not a comment, and
+ * not inside a block guarded by a constant false. */
+const hasCode = (source, pattern) => atLineStart(pattern).test(codeOnly(source))
 const sqlBody = (header) => {
   const at = appSource.indexOf(header)
   if (at < 0) return ''
@@ -6507,8 +6664,8 @@ const sqlBody = (header) => {
 }
 check(
   'sql page: accepting a completion keeps the box and the caret in step',
-  atLineStart('setSqlCaret\\(start \\+ insert\\.length\\)').test(sqlBody('const acceptSqlSuggestion = (item) => {')) &&
-    atLineStart("remember\\('sqlStatement'").test(sqlBody('const acceptSqlSuggestion = (item) => {')),
+  hasCode(sqlBody('const acceptSqlSuggestion = (item) => {'), 'setSqlCaret\\(start \\+ insert\\.length\\)') &&
+    hasCode(sqlBody('const acceptSqlSuggestion = (item) => {'), "remember\\('sqlStatement'"),
   '',
 )
 /* The accept has to park the offset it wants, not only compute it. `setSqlCaret`
@@ -6520,11 +6677,29 @@ check(
  * the one above. */
 check(
   'sql page: an accepted completion parks the offset the box will take',
-  atLineStart('sqlPendingCaret\\.current = start \\+ insert\\.length').test(
+  hasCode(
     sqlBody('const acceptSqlSuggestion = (item) => {'),
+    'sqlPendingCaret\\.current = start \\+ insert\\.length',
   ),
   sqlBody('const acceptSqlSuggestion = (item) => {').slice(0, 400),
 )
+/* The effect that consumes the parked offset, sliced from its own dep list so a
+ * second `React.useEffect(() => {` earlier in the file cannot be mistaken for it.
+ * Both halves live here and neither was checked: the call that applies the
+ * offset, and the line that consumes it. A parked offset that is applied and
+ * never cleared is reapplied by every later render the statement takes part in,
+ * which drags the caret back to where the last accepted word ended. */
+{
+  const effectAt = appSource.indexOf('}, [sqlStatement])')
+  const effectOpen = effectAt < 0 ? -1 : appSource.lastIndexOf('React.useEffect(', effectAt)
+  const applyBody =
+    effectAt < 0 || effectOpen < 0 ? '' : appSource.slice(effectOpen, effectAt + '}, [sqlStatement])'.length)
+  check(
+    'sql page: applying the parked offset consumes it',
+    hasCode(applyBody, 'sqlPendingCaret\\.current = null'),
+    applyBody.slice(0, 300),
+  )
+}
 /* The offset is only ever used if something reads it. Both halves of that path
  * are asserted by name, because a parked offset nobody applies is dead weight
  * that reads like a fix. */
@@ -6532,14 +6707,15 @@ check(
   /* Both lines are matched at the start of a line: `ref: props.sqlBoxRef` also
      occurs in the prose above the textarea, and commenting either line out is how
      the caret bug gets reintroduced — a copy prefixed with `//` no longer begins
-     with the code, so it cannot satisfy these. */
-  const boxRefInTextarea = atLineStart('ref: props\\.sqlBoxRef').test(appSource)
+     with the code, so it cannot satisfy these. `/* *\/` and `if (false)` keep the
+     line's own text intact, which is why the match is taken against `codeOnly`. */
+  const boxRefInTextarea = hasCode(appSource, 'ref: props\\.sqlBoxRef')
   check(
     'sql page: the textarea takes the ref it is handed',
     boxRefInTextarea,
     boxRefInTextarea ? '' : 'the textarea draws without a ref, so nothing can move its caret',
   )
-  const applyInEffect = atLineStart('if \\(!sqlApplyCaret\\(sqlBoxRef\\.current, pending\\)\\) return').test(appSource)
+  const applyInEffect = hasCode(appSource, 'if \\(!sqlApplyCaret\\(sqlBoxRef\\.current, pending\\)\\) return')
   check(
     'sql page: the parked offset is applied after the render that carries the text',
     applyInEffect,
@@ -6555,13 +6731,13 @@ check(
   const changeBody = sqlBody('onChange: (text) => {')
   check(
     'sql page: an edit un-dismisses the list',
-    atLineStart('setSqlSuggestDismissed\\(false\\)').test(changeBody),
+    hasCode(changeBody, 'setSqlSuggestDismissed\\(false\\)'),
     changeBody.slice(0, 200),
   )
   check(
     'sql page: a caret move un-dismisses the list, and ends the Ctrl+Space override',
-    atLineStart('setSqlSuggestDismissed\\(false\\)').test(caretBody) &&
-      atLineStart('setSqlSuggestForced\\(false\\)').test(caretBody),
+    hasCode(caretBody, 'setSqlSuggestDismissed\\(false\\)') &&
+      hasCode(caretBody, 'setSqlSuggestForced\\(false\\)'),
     caretBody.slice(0, 200),
   )
   /* A parked offset outlives the accept only until the reader does something of
@@ -6571,12 +6747,12 @@ check(
      intermittent, which is why neither line may go unchecked. */
   check(
     'sql page: typing clears the offset an accept parked',
-    atLineStart('sqlPendingCaret\\.current = null').test(changeBody),
+    hasCode(changeBody, 'sqlPendingCaret\\.current = null'),
     changeBody.slice(0, 200),
   )
   check(
     'sql page: a caret move clears the offset an accept parked',
-    atLineStart('sqlPendingCaret\\.current = null').test(caretBody),
+    hasCode(caretBody, 'sqlPendingCaret\\.current = null'),
     caretBody.slice(0, 200),
   )
 }
@@ -6775,6 +6951,60 @@ check(
       Boolean(sqlColumnRead({ ok: false, datasource: 'a', table: 't', error: { code: 'table.missing' } }).error),
     )
   }
+}
+/* The completion cache's four transitions and its two URLs. The pure rules live
+   in the app so a failed read, a stale column list and a repeated request can
+   be exercised without a browser — each of these checks failed on the mutant
+   that removed the rule. */
+{
+  const { sqlCatalogPath, sqlColumnPath, sqlColumnsOpening, sqlColumnError, sqlColumnLoaded, sqlCatalogFailed } = mod.__test
+  check(
+    'sql page: the catalog path encodes every id and joins them with commas',
+    sqlCatalogPath(['shard a', 'b&c']) === '/sql/catalog?datasources=shard%20a,b%26c',
+    sqlCatalogPath(['shard a', 'b&c']),
+  )
+  check(
+    'sql page: the column path encodes the source and the table',
+    sqlColumnPath('shard a', 't&1') === '/schema?datasource=shard%20a&table=t%261',
+    sqlColumnPath('shard a', 't&1'),
+  )
+  const held = { k: { columns: { id: 'bigint' } } }
+  check(
+    'sql page: opening a column read already held changes nothing',
+    sqlColumnsOpening(held, 'k') === held,
+    JSON.stringify(sqlColumnsOpening(held, 'k')),
+  )
+  check(
+    'sql page: opening a column read not held marks it loading',
+    sqlColumnsOpening({}, 'k').k.loading === true,
+    JSON.stringify(sqlColumnsOpening({}, 'k')),
+  )
+  const stale = { k: { columns: { id: 'bigint' } } }
+  const failed = sqlColumnError(stale, 'k', 'boom')
+  check(
+    'sql page: a failed column read drops the stale column list',
+    failed.k.error === 'boom' && !Object.prototype.hasOwnProperty.call(failed.k, 'columns'),
+    JSON.stringify(failed),
+  )
+  check(
+    'sql page: a successful column read stores the mapped columns',
+    sqlColumnLoaded({}, 'k', { id: 'bigint' }).k.columns.id === 'bigint',
+    JSON.stringify(sqlColumnLoaded({}, 'k', { id: 'bigint' })),
+  )
+  const failedCatalog = sqlCatalogFailed({ sources: {} }, ['one', 'two'])
+  check(
+    'sql page: a catalog read that threw marks every wanted source missing',
+    failedCatalog.sources.one.missing === true &&
+      failedCatalog.sources.one.tables.length === 0 &&
+      failedCatalog.sources.two.missing === true,
+    JSON.stringify(failedCatalog),
+  )
+  const keptCatalog = sqlCatalogFailed({ sources: { one: { tables: [{ name: 't' }] } } }, ['one'])
+  check(
+    'sql page: a catalog read that threw keeps what was already cached',
+    keptCatalog.sources.one.tables.length === 1,
+    JSON.stringify(keptCatalog),
+  )
 }
 check(
   'sql page: retrying the catalog asks the source again',

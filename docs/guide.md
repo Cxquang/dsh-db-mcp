@@ -447,9 +447,11 @@ total has to be added up outside the merge. See
 
 The box completes as you type. After `from stock_` it offers table names out of the
 catalogue the panel has already cached; after `from stock_move sm where sm.` it offers
-that table's columns, with their types. Table names come from the cache and cost nothing
-— no source is asked while you type — while a column list is read from the database the
-first time a table is named, and then remembered for as long as the page is open. A
+that table's columns, with their types. Table names cost no connection at all: the cache
+they come from is a file the Structure view left behind. A column list does have to be
+read from the database, and that read starts as soon as a table in scope has its whole
+name in the box — `from stock_move` is enough, the `sm.` is not what triggers it — after
+which it is remembered for as long as the page is open. A
 table found in more than one source is one row that names them, the way the merged
 table's provenance column does, so the list does not look doubled.
 
@@ -463,7 +465,7 @@ only a note has nothing to accept: there `Enter` still inserts a newline and the
 do nothing.
 
 Completion covers the ticked sources only, so the list cannot offer a table the run
-would not reach; running the statement closes it.
+would not reach; finishing the statement closes it.
 
 A table whose columns cannot be read says so in the list and offers a retry; the note
 names the source it is asking about, though the button itself just says retry. A source
@@ -472,8 +474,8 @@ opening that source's **Structure** view (or **Refresh directory** on the Share 
 reads its tables and keeps them. Neither is an empty list, because an empty list says
 "there is nothing to complete", which would be a different and wrong answer. A source
 with more tables than completion covers says how far it got rather than quietly
-stopping. Both notes come with a retry, and retries are buttons: a reader driving the
-page from the keyboard cannot take them.
+stopping. The first two notes come with a retry, and retries are buttons: a reader
+driving the page from the keyboard cannot take them.
 
 ## The relations page
 

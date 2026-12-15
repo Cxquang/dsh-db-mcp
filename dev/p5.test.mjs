@@ -1550,6 +1550,28 @@ try {
       },
     }),
   )
+  /* The named schema file is read first and its answer wins a disagreement;
+     the plain file only fills the gaps. Without this, a stale column type in
+     the plain file would show up in completion over the schema file's answer. */
+  await writeFile(
+    join(dir, 'catalog', 'gamma.json'),
+    JSON.stringify({ tables: { t: { columns: { id: 'bigint', plain_only: 'text' } } } }),
+  )
+  await writeFile(
+    join(dir, 'catalog', 'gamma__sales.json'),
+    JSON.stringify({ tables: { t: { columns: { id: 'int', named_only: 'text' } } } }),
+  )
+  const gammaReply = await get('/sql/catalog?datasources=gamma')
+  const gamma = (gammaReply.body.sources || {}).gamma || {}
+  const gammaRow = (gamma.tables || []).find((entry) => entry.name === 't') || {}
+  check(
+    'sql catalog: the named schema file wins a column disagreement and the plain file fills gaps',
+    gammaRow.columns &&
+      gammaRow.columns.id === 'int' &&
+      gammaRow.columns.plain_only === 'text' &&
+      gammaRow.columns.named_only === 'text',
+    JSON.stringify(gammaRow.columns),
+  )
 
   const catalog = await get('/sql/catalog?datasources=alpha,beta')
   check('sql catalog: the route answers', catalog.status === 200 && catalog.body.ok === true, String(catalog.status))

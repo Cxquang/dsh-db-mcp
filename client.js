@@ -6947,6 +6947,43 @@ window.__ModuleLoader__.load({
       return { columns }
     }
 
+    /* The two URLs the completion reads, built in one place so the paths can be
+       checked without a browser: a `&` or a space in a source id would make the
+       request name something else otherwise. */
+    function sqlCatalogPath(ids) {
+      const list = Array.isArray(ids) ? ids.filter(Boolean) : []
+      return '/sql/catalog?datasources=' + list.map(encodeURIComponent).join(',')
+    }
+
+    function sqlColumnPath(source, table) {
+      return '/schema?datasource=' + encodeURIComponent(String(source)) + '&table=' + encodeURIComponent(String(table))
+    }
+
+    /* The four transitions of the completion's cache. Each is a function so the
+       rules can be exercised without a browser: a read is opened at most once
+       per table, a failure replaces nothing but error (a stale column list kept
+       under it would outlive the failure that says the table unreadable), a
+       catch marks every still-missing source so the effect stops asking, and a
+       success is exactly the mapped columns. */
+    function sqlColumnsOpening(current, key) {
+      const held = current && typeof current === 'object' ? current : {}
+      return held[key] ? held : { ...held, [key]: { loading: true } }
+    }
+
+    function sqlColumnError(current, key, text) {
+      return { ...(current && typeof current === 'object' ? current : {}), [key]: { error: text } }
+    }
+
+    function sqlColumnLoaded(current, key, columns) {
+      return { ...(current && typeof current === 'object' ? current : {}), [key]: { columns } }
+    }
+
+    function sqlCatalogFailed(current, wanted) {
+      const next = { ...((current && current.sources) || {}) }
+      for (const id of Array.isArray(wanted) ? wanted : []) if (!next[id]) next[id] = { tables: [], truncated: false, missing: true }
+      return { sources: next }
+    }
+
     /* Put the caret where an accepted completion ended, in the box itself.
        `offset` is `null` when nothing is pending, and the box is whatever the
        ref holds — `null` before the first paint. Both are ordinary states, so
@@ -12606,7 +12643,7 @@ function groupTables(tables) {
         const wanted = Array.isArray(ids) ? ids.filter(Boolean) : []
         if (!wanted.length) return
         try {
-          const payload = await apiGet('/sql/catalog?datasources=' + wanted.map(encodeURIComponent).join(','))
+          const payload = await apiGet(sqlCatalogPath(wanted))
           const got = (payload && payload.sources) || {}
           setSqlCatalog((current) => ({ sources: { ...(current.sources || {}), ...got } }))
         } catch {
@@ -12617,11 +12654,7 @@ function groupTables(tables) {
              a retry, because the advice it gives ("open the data sources page
              once") fills the cache on disk and a retry is then the only way to
              see it without reloading the page. */
-          setSqlCatalog((current) => {
-            const next = { ...(current.sources || {}) }
-            for (const id of wanted) if (!next[id]) next[id] = { tables: [], truncated: false, missing: true }
-            return { sources: next }
-          })
+          setSqlCatalog((current) => sqlCatalogFailed(current, wanted))
         }
       }
 
@@ -12642,23 +12675,23 @@ function groupTables(tables) {
 
       const loadSqlColumns = async (source, table) => {
         const key = String(source) + '\u0000' + String(table)
-        setSqlColumns((current) => (current[key] ? current : { ...current, [key]: { loading: true } }))
+        setSqlColumns((current) => sqlColumnsOpening(current, key))
         try {
-          const payload = await apiGet('/schema?datasource=' + encodeURIComponent(String(source)) + '&table=' + encodeURIComponent(String(table)))
+          const payload = await apiGet(sqlColumnPath(source, table))
           /* The rule lives in `sqlColumnRead`: a `ok: false` reply and an empty
              column list are both failures, and both must land as a note with a
              retry rather than as "this table has no columns". */
           const read = sqlColumnRead(payload)
           if (read.error) {
             const text = failureText(t, read.error === true ? {} : read.error, t('sql.suggestErrorShort'))
-            setSqlColumns((current) => ({ ...current, [key]: { error: text } }))
+            setSqlColumns((current) => sqlColumnError(current, key, text))
             return
           }
-          setSqlColumns((current) => ({ ...current, [key]: { columns: read.columns } }))
+          setSqlColumns((current) => sqlColumnLoaded(current, key, read.columns))
         } catch (error) {
           const body = (error && error.payload) || {}
           const text = failureText(t, body.error || body, body.message || (error && error.message) || '')
-          setSqlColumns((current) => ({ ...current, [key]: { error: text } }))
+          setSqlColumns((current) => sqlColumnError(current, key, text))
         }
       }
 
@@ -18368,6 +18401,12 @@ function groupTables(tables) {
         sqlCatalogWanted,
         sqlNeedsUnique,
         sqlColumnRead,
+        sqlCatalogPath,
+        sqlColumnPath,
+        sqlColumnsOpening,
+        sqlColumnError,
+        sqlColumnLoaded,
+        sqlCatalogFailed,
         SQL_KEYWORDS,
         /* The merged table's ordering and its filtered view — pure functions, so
            the rules are testable without a browser. */

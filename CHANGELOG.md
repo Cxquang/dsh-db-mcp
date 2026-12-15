@@ -23,10 +23,10 @@ report of each version in more detail.
 
 ### Added
 - **The SQL page completes the statement as it is typed.** Table names come out
-  of the catalogue the panel has already cached, so nothing is asked of a source
-  while the reader types; a column list is read from the database the first time
-  a table is named (`from stock_move sm where sm.` names it) and then kept for
-  the session, and the SQL keywords fill in around them. `↑`/`↓` move,
+  of the catalogue the panel has already cached, so drawing the list costs no
+  connection; a column list is the one thing that must be read, and the read
+  starts the moment a table in scope has its whole name in the box, then is kept
+  for the session. The SQL keywords fill in around them. `↑`/`↓` move,
   `Enter`/`Tab` accept, `Esc` closes, `Ctrl+Space` opens a list that nothing
   else would have. The list is drawn under the box rather than at the caret, so
   it never covers the line being typed, and one table held by two sources is one
