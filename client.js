@@ -871,6 +871,10 @@ window.__ModuleLoader__.load({
         'header.webUiHint': 'Open this panel as a page of its own, in a new browser tab',
         'header.webUiBusy': 'Starting the page…',
         'header.webUiFailed': 'The standalone page did not start: {reason}',
+        'header.webUiOccupied':
+          'Another Web UI is already serving this runtime directory (pid {pid}, {url}). Stop it and try again, or take it over.',
+        'header.webUiTakeOver': 'Take over',
+        'header.webUiTakenOver': 'Replaced the old Web UI (pid {pid}, {url}). The new address is in a new tab.',
         'form.group': 'Group',
         'form.groupHint': 'Sources sharing a group are listed together',
         'group.unassigned': 'Ungrouped',
@@ -1772,6 +1776,9 @@ window.__ModuleLoader__.load({
         'header.webUiHint': '在浏览器新标签页里把这个面板当作独立页面打开',
         'header.webUiBusy': '正在启动页面……',
         'header.webUiFailed': '独立页面没能启动：{reason}',
+        'header.webUiOccupied': '另一个 Web UI 正在占用这个运行目录（pid {pid}，{url}）。先停掉它再试，或者直接接管它。',
+        'header.webUiTakeOver': '接管',
+        'header.webUiTakenOver': '已替换旧的 Web UI（pid {pid}，{url}）。新地址已在新标签页打开。',
         'form.group': '分组',
         'form.groupHint': '同一分组的数据源会列在一起',
         'group.unassigned': '未分组',
@@ -1981,7 +1988,7 @@ window.__ModuleLoader__.load({
         white-space: nowrap;
       }
       .dbmcp-docs:hover {
-        color: var(--dsw-alias-brand-primary);
+        color: color-mix(in srgb, var(--dsw-alias-brand-primary) 55%, var(--dsw-alias-label-primary));
         background: color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, transparent);
       }
       .dbmcp-docs:focus-visible {
@@ -2072,7 +2079,7 @@ window.__ModuleLoader__.load({
         border-radius: 7px;
       }
       .dbmcp-tab.is-active {
-        color: var(--dsw-alias-brand-primary);
+        color: color-mix(in srgb, var(--dsw-alias-brand-primary) 55%, var(--dsw-alias-label-primary));
         font-weight: 600;
         background: color-mix(in srgb, var(--dsw-alias-brand-primary) 13%, transparent);
       }
@@ -2103,7 +2110,7 @@ window.__ModuleLoader__.load({
         background: none;
         padding: 4px 2px;
         font: inherit;
-        color: var(--dsw-alias-brand-primary);
+        color: color-mix(in srgb, var(--dsw-alias-brand-primary) 55%, var(--dsw-alias-label-primary));
         cursor: pointer;
         border-radius: 4px;
         border-bottom: 2px solid transparent;
@@ -2132,7 +2139,7 @@ window.__ModuleLoader__.load({
         border-radius: 4px;
       }
       .dbmcp-title-switch:hover {
-        color: var(--dsw-alias-brand-primary);
+        color: color-mix(in srgb, var(--dsw-alias-brand-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-schema-head {
         margin-bottom: 10px;
@@ -2170,7 +2177,7 @@ window.__ModuleLoader__.load({
       .dbmcp-btn.is-primary {
         border-color: var(--dsw-alias-brand-primary);
         background: var(--dsw-alias-brand-primary);
-        color: var(--dsw-alias-bg-base);
+        color: var(--dbmcp-recess, var(--dsw-alias-bg-base));
         font-weight: 500;
       }
       .dbmcp-btn.is-primary:hover:not(:disabled) {
@@ -2179,7 +2186,7 @@ window.__ModuleLoader__.load({
       }
       .dbmcp-btn.is-danger {
         border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, transparent);
-        color: var(--dsw-alias-state-error-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-btn.is-danger:hover:not(:disabled) {
         border-color: var(--dsw-alias-state-error-primary);
@@ -2226,11 +2233,11 @@ window.__ModuleLoader__.load({
         color: var(--dsw-alias-label-primary);
       }
       .dbmcp-btn.is-plain.is-danger {
-        color: var(--dsw-alias-state-error-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-btn.is-plain.is-danger:hover:not(:disabled) {
         background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 12%, transparent);
-        color: var(--dsw-alias-state-error-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-pill {
         display: inline-flex;
@@ -2257,7 +2264,7 @@ window.__ModuleLoader__.load({
         color: var(--dsw-alias-label-secondary);
       }
       .dbmcp-note.is-broken {
-        color: var(--dsw-alias-state-warn-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 55%, var(--dsw-alias-label-primary));
       }
       /* The read-only / writable flip. A 36x20 track reads as a control at a
          glance, which is the one thing a pill with a status word on it never
@@ -2295,7 +2302,7 @@ window.__ModuleLoader__.load({
         width: 16px;
         height: 16px;
         border-radius: 50%;
-        background: var(--dsw-alias-bg-base);
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
         box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
         transition: transform 140ms ease;
       }
@@ -2320,7 +2327,7 @@ window.__ModuleLoader__.load({
         outline-offset: 2px;
       }
       .dbmcp-hint.is-warn {
-        color: var(--dsw-alias-state-warn-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 55%, var(--dsw-alias-label-primary));
       }
       /* The identifier is the handle every MCP tool takes as its datasource
          argument, so it gets a chip of its own instead of trailing the target
@@ -2335,7 +2342,7 @@ window.__ModuleLoader__.load({
         border: 1px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 32%, transparent);
         border-radius: 999px;
         background: color-mix(in srgb, var(--dsw-alias-brand-primary) 8%, transparent);
-        color: var(--dsw-alias-brand-primary);
+        color: color-mix(in srgb, var(--dsw-alias-brand-primary) 55%, var(--dsw-alias-label-primary));
         font-family: inherit;
         font-size: 11px;
         line-height: 1.6;
@@ -2366,7 +2373,7 @@ window.__ModuleLoader__.load({
       .dbmcp-idchip.is-copied {
         border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 55%, transparent);
         background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 10%, transparent);
-        color: var(--dsw-alias-state-success-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-idchip-mark {
         font-size: 11px;
@@ -2433,7 +2440,7 @@ window.__ModuleLoader__.load({
         font-weight: 600;
       }
       .dbmcp-audit.is-very-slow .dbmcp-audit-ms {
-        color: var(--dsw-alias-state-error-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
         font-weight: 600;
       }
       .dbmcp-audit {
@@ -2478,10 +2485,10 @@ window.__ModuleLoader__.load({
         font-size: 12px;
       }
       .dbmcp-audit-ok.is-ok {
-        color: var(--dsw-alias-state-success-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-audit-ok.is-error {
-        color: var(--dsw-alias-state-error-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
       }
       /* The statement is the payload of an audit row: the one thing you come to
          this tab to read. It used to be secondary-coloured text inline with the
@@ -2495,7 +2502,7 @@ window.__ModuleLoader__.load({
         padding: 5px 9px;
         border-left: 3px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 55%, transparent);
         border-radius: 4px 8px 8px 4px;
-        background: var(--dsw-alias-bg-base);
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
         font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
         font-size: 12.5px;
         line-height: 1.45;
@@ -2512,8 +2519,8 @@ window.__ModuleLoader__.load({
       }
       .dbmcp-audit-sql.is-error {
         border-left-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 65%, transparent);
-        background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 7%, var(--dsw-alias-bg-base));
-        color: var(--dsw-alias-state-error-primary);
+        background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 7%, var(--dbmcp-recess, var(--dsw-alias-bg-base)));
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
       }
       /* One height for everything in the strip — the two arrows, every number
          and the ellipses — so the band never steps when a box grows to fit a
@@ -2580,7 +2587,7 @@ window.__ModuleLoader__.load({
       .dbmcp-audit-page-btn.is-current {
         border-color: var(--dsw-alias-brand-primary);
         background: var(--dsw-alias-brand-primary);
-        color: var(--dsw-alias-bg-base);
+        color: var(--dbmcp-recess, var(--dsw-alias-bg-base));
         cursor: default;
       }
       .dbmcp-audit-page-btn.is-gap {
@@ -2698,7 +2705,7 @@ window.__ModuleLoader__.load({
         padding: 6px 8px;
         border: 1px solid transparent;
         border-radius: 8px;
-        background: var(--dsw-alias-bg-base);
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
         color: var(--dsw-alias-label-primary);
         font: inherit;
         font-size: 13px;
@@ -2760,7 +2767,7 @@ window.__ModuleLoader__.load({
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
-        font-family: var(--dsw-alias-font-mono);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
         font-size: 12px;
         color: var(--dsw-alias-label-primary);
       }
@@ -2803,7 +2810,7 @@ window.__ModuleLoader__.load({
         padding: 6px 8px;
         border: 1px solid var(--dsw-alias-border-l1);
         border-radius: 8px;
-        background: var(--dsw-alias-bg-base);
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
         color: var(--dsw-alias-label-primary);
         font: inherit;
         text-align: left;
@@ -2850,7 +2857,7 @@ window.__ModuleLoader__.load({
         gap: 6px;
       }
       .dbmcp-scene-candidate {
-        font-family: var(--dsw-alias-font-mono);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
         font-size: 12px;
         color: var(--dsw-alias-label-primary);
       }
@@ -2897,7 +2904,7 @@ window.__ModuleLoader__.load({
         font-size: 12px;
       }
       .dbmcp-scene-preview tr.is-zero td {
-        background: color-mix(in srgb, var(--dsw-alias-state-warning-primary) 8%, transparent);
+        background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 8%, transparent);
       }
       /* Weak links: a flat row of small controls — stage, its column, the column
          to compare, the rule, and the minutes box only for that rule. */
@@ -2938,7 +2945,7 @@ window.__ModuleLoader__.load({
         padding: 10px;
         border: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, var(--dsw-alias-border-l1));
         border-radius: 10px;
-        background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 6%, var(--dsw-alias-bg-base));
+        background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 6%, var(--dbmcp-recess, var(--dsw-alias-bg-base)));
       }
       /* Sub-view header row: where you came from, which connection it is, and
          the identifier to hand to the agent — all on one line. */
@@ -3040,7 +3047,7 @@ window.__ModuleLoader__.load({
         padding: 6px 8px;
         border: 1px solid transparent;
         border-radius: 8px;
-        background: var(--dsw-alias-bg-base);
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
         color: var(--dsw-alias-label-primary);
         font: inherit;
         font-size: 13px;
@@ -3132,7 +3139,7 @@ window.__ModuleLoader__.load({
         padding: 6px 10px;
         border: 1px solid var(--dsw-alias-border-l1);
         border-radius: 8px;
-        background: var(--dsw-alias-bg-base);
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
         font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
         font-size: 12px;
         color: var(--dsw-alias-label-primary);
@@ -3413,7 +3420,7 @@ window.__ModuleLoader__.load({
         overflow: auto;
         border: 1px solid var(--dsw-alias-border-l1);
         border-radius: 8px;
-        background: var(--dsw-alias-bg-base);
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
       }
       .dbmcp-scope-table {
         width: 100%;
@@ -3576,9 +3583,9 @@ window.__ModuleLoader__.load({
         padding: 8px 10px;
         border: 1px solid var(--dsw-alias-border-l1);
         border-radius: 6px;
-        background: var(--dsw-alias-bg-base);
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
         color: var(--dsw-alias-label-secondary);
-        font-family: var(--dsw-alias-font-mono);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
         font-size: 11px;
         line-height: 1.5;
         white-space: pre-wrap;
@@ -3708,7 +3715,7 @@ window.__ModuleLoader__.load({
         align-items: center;
         gap: 8px;
         flex-wrap: wrap;
-        color: var(--dsw-alias-state-error-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-fail-tri {
         flex: 0 0 auto;
@@ -3789,10 +3796,10 @@ window.__ModuleLoader__.load({
         background: currentColor;
       }
       .dbmcp-stat.is-ok {
-        color: var(--dsw-alias-state-success-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-stat.is-error {
-        color: var(--dsw-alias-state-error-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-stat-sep {
         width: 1px;
@@ -3840,10 +3847,10 @@ window.__ModuleLoader__.load({
         background: currentColor;
       }
       .dbmcp-status-dot.is-ok {
-        color: var(--dsw-alias-state-success-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-status-dot.is-error {
-        color: var(--dsw-alias-state-error-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-chips {
         display: flex;
@@ -3876,16 +3883,16 @@ window.__ModuleLoader__.load({
       .dbmcp-chip.is-active {
         background: var(--dsw-alias-label-primary);
         border-color: var(--dsw-alias-label-primary);
-        color: var(--dsw-alias-bg-base);
+        color: var(--dbmcp-recess, var(--dsw-alias-bg-base));
       }
       .dbmcp-chip.is-warn {
-        color: var(--dsw-alias-state-error-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
         border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 35%, transparent);
       }
       .dbmcp-chip.is-warn.is-active {
         background: var(--dsw-alias-state-error-primary);
         border-color: var(--dsw-alias-state-error-primary);
-        color: var(--dsw-alias-bg-base);
+        color: var(--dbmcp-recess, var(--dsw-alias-bg-base));
       }
       .dbmcp-chip-count {
         opacity: 0.7;
@@ -4069,7 +4076,7 @@ window.__ModuleLoader__.load({
       .dbmcp-bulk-count {
         font-size: 12px;
         font-weight: 600;
-        color: var(--dsw-alias-brand-primary);
+        color: color-mix(in srgb, var(--dsw-alias-brand-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-bulk-group {
         display: flex;
@@ -4176,10 +4183,10 @@ window.__ModuleLoader__.load({
         color: var(--dsw-alias-label-secondary);
       }
       .dbmcp-probe.is-ok {
-        color: var(--dsw-alias-state-success-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-probe.is-error {
-        color: var(--dsw-alias-state-error-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
       }
       /* A notice is the panel's voice, so it is tinted: a plain bordered box the
          same colour as everything else was easy to read past. */
@@ -4230,8 +4237,8 @@ window.__ModuleLoader__.load({
         font-size: 13px;
       }
       .dbmcp-danger-word code {
-        font-family: var(--dsw-alias-font-mono);
-        background: var(--dsw-alias-bg-base);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
         border: 1px solid var(--dsw-alias-border-l2);
         border-radius: 5px;
         padding: 1px 5px;
@@ -4260,7 +4267,7 @@ window.__ModuleLoader__.load({
       }
       .dbmcp-problems-title {
         font-weight: 600;
-        color: var(--dsw-alias-state-error-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-problems-list {
         list-style: none;
@@ -4284,7 +4291,7 @@ window.__ModuleLoader__.load({
         background: none;
         padding: 0;
         font: inherit;
-        color: var(--dsw-alias-state-error-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
         cursor: pointer;
         text-decoration: underline;
         text-underline-offset: 2px;
@@ -4402,7 +4409,7 @@ window.__ModuleLoader__.load({
         border: 1px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 35%, transparent);
         border-radius: 6px;
         background: color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, transparent);
-        color: var(--dsw-alias-brand-primary);
+        color: color-mix(in srgb, var(--dsw-alias-brand-primary) 55%, var(--dsw-alias-label-primary));
         font-size: 11px;
         line-height: 1;
         padding: 4px 8px;
@@ -4553,10 +4560,10 @@ window.__ModuleLoader__.load({
         white-space: nowrap;
       }
       .dbmcp-parse.is-ok {
-        color: var(--dsw-alias-state-success-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-parse.is-bad {
-        color: var(--dsw-alias-state-warn-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-advanced {
         grid-column: 1 / -1;
@@ -4583,7 +4590,7 @@ window.__ModuleLoader__.load({
         box-sizing: border-box;
         border: 1px solid var(--dsw-alias-border-l1);
         border-radius: 8px;
-        background: var(--dsw-alias-bg-base);
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
         color: var(--dsw-alias-label-primary);
         font: inherit;
         font-size: 13px;
@@ -4709,7 +4716,7 @@ window.__ModuleLoader__.load({
       .dbmcp-sql-own-table th {
         font-weight: 600;
         color: var(--dsw-alias-label-secondary);
-        background: var(--dsw-alias-bg-base);
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
       }
       /* A result is as wide as the statement asked for, and the card is not
          going to grow to fit it: a select-all over a wide table would push the
@@ -4757,7 +4764,7 @@ window.__ModuleLoader__.load({
       .dbmcp-sql-sort .dbmcp-sql-arrow {
         margin-left: 4px;
         font-size: 10px;
-        color: var(--dsw-alias-brand-primary);
+        color: color-mix(in srgb, var(--dsw-alias-brand-primary) 62%, var(--dsw-alias-label-primary));
       }
       /* A header takes focus because it answers Enter and Space, so it has to
          show where the focus is: the arrow moves with a sort, not with a tab. */
@@ -5040,20 +5047,20 @@ window.__ModuleLoader__.load({
       }
       .dbmcp-edge-chip.is-pending {
         border-color: var(--dsw-alias-state-warn-primary);
-        color: var(--dsw-alias-state-warn-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-edge-chip.is-confirmed {
         border-color: var(--dsw-alias-state-idle-primary);
-        color: var(--dsw-alias-state-idle-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-idle-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-edge-chip.is-trusted {
         border-color: var(--dsw-alias-state-success-primary);
-        color: var(--dsw-alias-state-success-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-edge-chip.is-stale,
       .dbmcp-edge-chip.is-rejected {
         border-color: var(--dsw-alias-state-error-primary);
-        color: var(--dsw-alias-state-error-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-edge-meta {
         margin: 4px 0 0;
@@ -5074,11 +5081,11 @@ window.__ModuleLoader__.load({
       }
       .dbmcp-edge-why {
         margin: 4px 0 0;
-        color: var(--dsw-alias-state-error-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-edge-error {
         margin: 6px 0 0;
-        color: var(--dsw-alias-state-error-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-edge-actions {
         margin-top: 8px;
@@ -5089,7 +5096,7 @@ window.__ModuleLoader__.load({
         padding: 8px 10px;
         border: 1px solid var(--dsw-alias-border-l1);
         border-radius: 8px;
-        background: var(--dsw-alias-bg-base);
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
       }
       .dbmcp-edge-form.is-new {
         margin: 10px 0 0;
@@ -5152,7 +5159,7 @@ window.__ModuleLoader__.load({
         flex-direction: column;
         gap: 2px;
         padding: 6px 8px;
-        border: 1px solid var(--dsw-alias-border-color-secondary);
+        border: 1px solid var(--dsw-alias-border-l1);
         border-radius: 4px;
       }
       /* Paragraphs inside a row sit on the row's own 2px rhythm: a
@@ -5175,17 +5182,17 @@ window.__ModuleLoader__.load({
         border-left-width: 3px;
       }
       .dbmcp-stage-row.is-incomplete {
-        border-color: color-mix(in srgb, var(--dsw-alias-state-warning-primary) 55%, var(--dsw-alias-border-color-secondary));
-        background: color-mix(in srgb, var(--dsw-alias-state-warning-primary) 6%, transparent);
+        border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 55%, var(--dsw-alias-border-l1));
+        background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 6%, transparent);
       }
       /* A stage waiting on a scan decision is tinted like an unfinished one,
          but keeps its rows: the reader can still see what a cheaper column read. */
       .dbmcp-stage-row.is-pending {
-        border-color: color-mix(in srgb, var(--dsw-alias-state-warning-primary) 55%, var(--dsw-alias-border-color-secondary));
-        background: color-mix(in srgb, var(--dsw-alias-state-warning-primary) 6%, transparent);
+        border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 55%, var(--dsw-alias-border-l1));
+        background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 6%, transparent);
       }
       .dbmcp-stage-warning {
-        color: var(--dsw-alias-state-warning-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-stage-weakrule {
         font-size: 11px;
@@ -5205,7 +5212,7 @@ window.__ModuleLoader__.load({
       .dbmcp-stage-amount,
       .dbmcp-stage-time {
         font-size: 11px;
-        color: var(--dsw-alias-text-secondary);
+        color: var(--dsw-alias-label-secondary);
       }
       .dbmcp-stage-feedback,
       .dbmcp-stage-more {
@@ -5305,7 +5312,7 @@ window.__ModuleLoader__.load({
         grid-column: 1 / -1;
       }
       .dbmcp-trace-cut {
-        color: var(--dsw-alias-state-warn-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 55%, var(--dsw-alias-label-primary));
         border-color: var(--dsw-alias-state-warn-primary);
       }
       .dbmcp-trace-judge {
@@ -5406,7 +5413,7 @@ window.__ModuleLoader__.load({
         stroke-width: 2;
       }
       .dbmcp-ov-node {
-        fill: var(--dsw-alias-bg-base);
+        fill: var(--dbmcp-recess, var(--dsw-alias-bg-base));
         stroke: var(--dsw-alias-border-l1);
         stroke-width: 1;
       }
@@ -5479,7 +5486,7 @@ window.__ModuleLoader__.load({
         padding: 0 5px;
         border-radius: 999px;
         color: var(--dsw-alias-label-secondary);
-        background: var(--dsw-alias-bg-base);
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
         border: 1px solid var(--dsw-alias-border-l1);
         font-variant-numeric: tabular-nums;
       }
@@ -5537,11 +5544,11 @@ window.__ModuleLoader__.load({
       .dbmcp-trace-table th {
         font-weight: 600;
         color: var(--dsw-alias-label-secondary);
-        background: var(--dsw-alias-bg-base);
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
       }
       .dbmcp-trace-table th.is-bound,
       .dbmcp-trace-table td.is-bound {
-        color: var(--dsw-alias-brand-primary);
+        color: color-mix(in srgb, var(--dsw-alias-brand-primary) 55%, var(--dsw-alias-label-primary));
         background: var(--dsw-alias-bg-layer-2);
       }
       .dbmcp-trace-candidates {
@@ -5582,7 +5589,7 @@ window.__ModuleLoader__.load({
       }
       .dbmcp-edge-chip.is-scene {
         border-color: var(--dsw-alias-brand-primary);
-        color: var(--dsw-alias-brand-primary);
+        color: color-mix(in srgb, var(--dsw-alias-brand-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-edge-chip.is-outside {
         border-style: dashed;
@@ -5646,17 +5653,49 @@ window.__ModuleLoader__.load({
        dissolve into the picture and labels lose contrast. Re-derive solid
        equivalents of the alias tokens from the active palette and overlay them
        on the panel subtree, so the panel reads the same on white, black and
-       wallpapered themes. */
+       wallpapered themes.
+
+       A theme can also give plugins their own tokens (the maid-atelier skin
+       paints label colours on `[data-plugin-panel]`, not on the root), and the
+       theme service's snapshot does not carry those. A hidden probe carrying
+       `data-plugin-panel` therefore sits under `<body>` and its computed style
+       is read for the tokens the stylesheet needs. When the canvas itself is
+       transparent (`bg-base` alpha ≈ 0) the page keeps a truly transparent
+       background and every well/input/table that cannot show the wallpaper
+       uses the derived opaque `--dbmcp-recess` instead. */
 
     let themeService = null
     const themeSubs = new Set()
     const NO_PALETTE = Object.freeze({})
     let paletteCache = NO_PALETTE
     let paletteKey = ''
+    let probeTokens = null
+    let probeTokensKey = ''
+    let probeNode = null
+    let probeObserver = null
+
+    /* The alias tokens the stylesheet reads, in one list so the probe, the
+       snapshot key and the palette cannot drift apart. */
+    const PALETTE_TOKENS = [
+      '--dsw-alias-bg-base',
+      '--dsw-alias-bg-layer-1',
+      '--dsw-alias-bg-layer-2',
+      '--dsw-alias-border-l1',
+      '--dsw-alias-border-l2',
+      '--dsw-alias-label-primary',
+      '--dsw-alias-label-secondary',
+      '--dsw-alias-brand-primary',
+      '--dsw-alias-state-success-primary',
+      '--dsw-alias-state-warn-primary',
+      '--dsw-alias-state-error-primary',
+      '--dsw-alias-state-idle-primary',
+    ]
 
     function parseColor(value) {
       if (typeof value !== 'string') return null
       const text = value.trim()
+      if (!text) return null
+      if (text.toLowerCase() === 'transparent') return { r: 0, g: 0, b: 0, a: 0 }
       let match = /^#([0-9a-f]{3,8})$/i.exec(text)
       if (match) {
         let hex = match[1]
@@ -5705,15 +5744,26 @@ window.__ModuleLoader__.load({
       return '#' + channel(color.r) + channel(color.g) + channel(color.b)
     }
 
-    function paletteOf(snapshot) {
+    function paletteOf(snapshot, probeTokensIn) {
       const active = (snapshot && snapshot.active) || {}
-      const tokens = active.tokens || {}
+      const tokens = { ...(active.tokens || {}), ...(probeTokensIn || {}) }
       const dark = active.colorScheme === 'dark'
       const floor = dark ? { r: 12, g: 12, b: 14, a: 1 } : { r: 255, g: 255, b: 255, a: 1 }
       const token = (name) => parseColor(tokens[name])
 
       const baseRaw = token('--dsw-alias-bg-base')
+      /* A skin that paints a wallpaper behind the app gives the plugin a fully
+         transparent canvas. Keep the page truly transparent then, and hand the
+         surfaces that cannot show a picture the derived opaque recess. */
+      const transparent = Boolean(baseRaw && baseRaw.a <= 0.02)
       const canvas = baseRaw ? composite(baseRaw, floor) : floor
+      const keepRaw = (name, fallback) => {
+        if (transparent) {
+          const text = typeof tokens[name] === 'string' ? tokens[name].trim() : ''
+          if (text) return text
+        }
+        return fallback
+      }
 
       const layerRaw = token('--dsw-alias-bg-layer-1')
       let surface = layerRaw ? composite(layerRaw, canvas) : canvas
@@ -5745,10 +5795,10 @@ window.__ModuleLoader__.load({
       }
 
       return {
-        '--dsw-alias-bg-base': toCss(canvas),
-        '--dsw-alias-bg-layer-1': toCss(surface),
-        '--dsw-alias-bg-layer-2': toCss(surface2),
-        '--dsw-alias-bg-overlay': toCss(surface2),
+        '--dsw-alias-bg-base': transparent ? 'transparent' : toCss(canvas),
+        '--dsw-alias-bg-layer-1': keepRaw('--dsw-alias-bg-layer-1', toCss(surface)),
+        '--dsw-alias-bg-layer-2': keepRaw('--dsw-alias-bg-layer-2', toCss(surface2)),
+        '--dsw-alias-bg-overlay': keepRaw('--dsw-alias-bg-layer-2', toCss(surface2)),
         '--dsw-alias-border-l1': toCss(line),
         '--dsw-alias-border-l2': toCss(line2),
         '--dsw-alias-label-primary': toCss(ink),
@@ -5758,7 +5808,91 @@ window.__ModuleLoader__.load({
         '--dsw-alias-state-warn-primary': toCss(accent('--dsw-alias-state-warn-primary', { r: 191, g: 128, b: 20, a: 1 })),
         '--dsw-alias-state-error-primary': toCss(accent('--dsw-alias-state-error-primary', { r: 213, g: 68, b: 68, a: 1 })),
         '--dsw-alias-state-idle-primary': toCss(accent('--dsw-alias-state-idle-primary', mixColor(surface, ink, 0.4))),
+        /* Surfaces that cannot show the wallpaper (wells, inputs, tables, text on
+           a filled accent) need an opaque colour; this is the canvas flattened
+           against the theme's floor, even when the page itself stays clear. */
+        '--dbmcp-recess': toCss(canvas),
       }
+    }
+
+    /* The probe is a hidden div carrying `data-plugin-panel`: a skin paints
+       plugin-only tokens (label colours, often on the panel attribute itself)
+       that the theme service's snapshot does not carry. Reading the computed
+       style from such a node is the only way those tokens reach the panel. */
+    function probeKeyOf(tokens) {
+      let key = ''
+      for (const name of PALETTE_TOKENS) key += name + ':' + (tokens && tokens[name] ? tokens[name] : '') + ';'
+      return key
+    }
+
+    function readProbeTokens() {
+      if (typeof document === 'undefined' || !probeNode) return null
+      const style = typeof getComputedStyle === 'function' ? getComputedStyle(probeNode) : null
+      if (!style) return null
+      const tokens = {}
+      let any = false
+      for (const name of PALETTE_TOKENS) {
+        const value = String(style.getPropertyValue(name) || '').trim()
+        if (value) {
+          tokens[name] = value
+          any = true
+        }
+      }
+      return any ? tokens : null
+    }
+
+    function syncProbeTokens() {
+      const tokens = readProbeTokens()
+      const key = probeKeyOf(tokens)
+      if (key === probeTokensKey && (tokens === null) === (probeTokens === null)) return
+      probeTokensKey = key
+      probeTokens = tokens
+      refreshPalette()
+    }
+
+    function ensureProbe() {
+      if (typeof document === 'undefined' || !document.body) return
+      if (!probeNode || !probeNode.isConnected) {
+        const node = document.createElement('div')
+        node.setAttribute('data-plugin-panel', '')
+        node.setAttribute('aria-hidden', 'true')
+        node.style.display = 'none'
+        document.body.appendChild(node)
+        probeNode = node
+      }
+      syncProbeTokens()
+    }
+
+    function startProbeObserver() {
+      ensureProbe()
+      if (typeof MutationObserver !== 'function' || probeObserver) return
+      const onChange = () => {
+        ensureProbe()
+        syncProbeTokens()
+      }
+      probeObserver = new MutationObserver(onChange)
+      probeObserver.observe(document.body, {
+        attributes: true,
+        attributeFilter: [
+          'class',
+          'style',
+          'data-theme',
+          'data-ds-dark-theme',
+          'data-dsh-maid-atelier',
+          'data-maid-panel-page',
+        ],
+      })
+      if (document.documentElement) {
+        probeObserver.observe(document.documentElement, {
+          attributes: true,
+          attributeFilter: ['class', 'style', 'data-theme', 'data-ds-dark-theme', 'data-dsh-maid-atelier'],
+        })
+      }
+    }
+
+    function refreshPalette() {
+      paletteKey = ''
+      themeSubs.forEach((notify) => notify())
     }
 
     function paletteSnapshot() {
@@ -5770,10 +5904,12 @@ window.__ModuleLoader__.load({
       } catch (error) {
         return NO_PALETTE
       }
-      const key = `${(snapshot && snapshot.revision) || ''}:${(snapshot && snapshot.preference) || ''}`
+      const key =
+        `${(snapshot && snapshot.revision) || ''}:${(snapshot && snapshot.preference) || ''}:` +
+        probeKeyOf(probeTokens)
       if (key !== paletteKey) {
         paletteKey = key
-        paletteCache = paletteOf(snapshot)
+        paletteCache = paletteOf(snapshot, probeTokens)
       }
       return paletteCache
     }
@@ -10333,11 +10469,17 @@ function groupTables(tables) {
          starts a duplicate. */
       const [webUiBusy, setWebUiBusy] = React.useState(false)
       const [webUiError, setWebUiError] = React.useState(null)
-      const openStandaloneUi = async () => {
+      const [webUiOccupied, setWebUiOccupied] = React.useState(null)
+      const [webUiNotice, setWebUiNotice] = React.useState(null)
+      const openStandaloneUi = async (takeOver) => {
         setWebUiBusy(true)
         setWebUiError(null)
+        if (!takeOver) {
+          setWebUiOccupied(null)
+          setWebUiNotice(null)
+        }
         try {
-          const data = await apiPost('/ui/start', {})
+          const data = await apiPost('/ui/start', takeOver ? { takeOver: true } : {})
           if (!data || data.ok === false || !data.url) {
             setWebUiError(
               fmt(t('header.webUiFailed'), {
@@ -10346,11 +10488,29 @@ function groupTables(tables) {
             )
             return
           }
+          if (data.replaced) {
+            setWebUiOccupied(null)
+            setWebUiNotice(
+              fmt(t('header.webUiTakenOver'), {
+                pid: data.replaced.pid,
+                url: data.replaced.url,
+              }),
+            )
+          }
           /* The host already asked the OS browser to open it; this window is
              only a fallback for the case where that did not happen. */
           if (data.opened !== true) window.open(data.url, '_blank', 'noreferrer')
         } catch (error) {
-          setWebUiError(fmt(t('header.webUiFailed'), { reason: messageOf(error.payload, 500) }))
+          const payload = error && error.payload
+          if (payload && payload.code === 'already_running') {
+            setWebUiOccupied({
+              pid: payload.pid == null ? '?' : payload.pid,
+              url: payload.url || '',
+            })
+            setWebUiError(null)
+          } else {
+            setWebUiError(fmt(t('header.webUiFailed'), { reason: messageOf(payload, 500) }))
+          }
         } finally {
           setWebUiBusy(false)
         }
@@ -18397,6 +18557,25 @@ function groupTables(tables) {
                 webUiBusy ? t('header.webUiBusy') : t('header.webUi'),
                 h('span', { className: 'dbmcp-docs-arrow', 'aria-hidden': 'true' }, '↗'),
               ),
+          webUiNotice ? h('span', { className: 'dbmcp-hint' }, webUiNotice) : null,
+          webUiOccupied
+            ? h(
+                'span',
+                { className: 'dbmcp-hint' },
+                fmt(t('header.webUiOccupied'), { pid: webUiOccupied.pid, url: webUiOccupied.url }),
+                ' ',
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dbmcp-btn is-small',
+                    disabled: webUiBusy,
+                    onClick: () => void openStandaloneUi(true),
+                  },
+                  t('header.webUiTakeOver'),
+                ),
+              )
+            : null,
           webUiError ? h('span', { className: 'dbmcp-hint is-error' }, webUiError) : null,
           h(
             'span',
@@ -18598,16 +18777,38 @@ function groupTables(tables) {
         /* Two ways the active theme can change under us: the service tells its
            own subscribers, and the host echoes a theme/change event. Listen to
            both; either one invalidates the cached palette. */
-        const refreshPalette = () => {
-          paletteKey = ''
-          themeSubs.forEach((notify) => notify())
-        }
         if (themeService && typeof themeService.subscribe === 'function') {
           ctx.effect(() => themeService.subscribe(refreshPalette))
         }
         if (typeof ctx.on === 'function') {
           ctx.effect(() => ctx.on('theme/change', refreshPalette))
         }
+        /* A skin can repaint the body's attributes without the theme service
+           seeing it (a wallpaper toggled in its own panel), so watch the probe
+           too: the panel's tokens are read from the DOM, not from the snapshot. */
+        ensureProbe()
+        ctx.effect(() => {
+          startProbeObserver()
+          const onChange = () => {
+            ensureProbe()
+            syncProbeTokens()
+          }
+          /* The probe may be mounted later than this module, or replaced by a
+             shell that re-renders the body; a timer-free observer over body's
+             child list catches the first case without polling. */
+          let bodyObserver = null
+          if (typeof MutationObserver === 'function') {
+            bodyObserver = new MutationObserver(onChange)
+            bodyObserver.observe(document.body, { childList: true })
+          }
+          return () => {
+            if (bodyObserver) bodyObserver.disconnect()
+            if (probeObserver) {
+              probeObserver.disconnect()
+              probeObserver = null
+            }
+          }
+        })
         ctx.effect(() => ctx.locale.register(NS, 'en', DICT.en))
         ctx.effect(() => ctx.locale.register(NS, 'zh', DICT.zh))
 

@@ -1212,7 +1212,7 @@ check(
 )
 check(
   'panel tabs: the active tab takes brand ink and weight',
-  /\.dbmcp-tab\.is-active \{[^}]*color: var\(--dsw-alias-brand-primary\)[^}]*font-weight: 600/.test(tabRule),
+  /\.dbmcp-tab\.is-active \{[^}]*color: color-mix\(in srgb, var\(--dsw-alias-brand-primary\) 55%, var\(--dsw-alias-label-primary\)\)[^}]*font-weight: 600/.test(tabRule),
 )
 check('panel tabs: the old underline is gone', !/\.dbmcp-tab \{[^}]*border-bottom: 2px solid transparent/.test(tabRule))
 check(
@@ -1248,7 +1248,7 @@ check(
 // These three keep it that way: its own surface, ink text, and a rule down the
 // left edge that turns red when the call failed.
 const auditSqlRule = source.slice(source.indexOf('      .dbmcp-audit-sql {'), source.indexOf('      .dbmcp-schema-wrap {'))
-check('audit sql: it gets its own recessed block', /background: var\(--dsw-alias-bg-base\)/.test(auditSqlRule), auditSqlRule.slice(0, 120))
+check('audit sql: it gets its own recessed block', /background: var\(--dbmcp-recess, var\(--dsw-alias-bg-base\)\)/.test(auditSqlRule), auditSqlRule.slice(0, 120))
 check('audit sql: it reads as primary ink, not a hint', /color: var\(--dsw-alias-label-primary\)/.test(auditSqlRule))
 check('audit sql: a brand rule marks the left edge', /border-left: 3px solid color-mix\(in srgb, var\(--dsw-alias-brand-primary\)/.test(auditSqlRule))
 check('audit sql: a failed call turns that rule red', /\.is-error \{[^}]*border-left-color: color-mix\(in srgb, var\(--dsw-alias-state-error-primary\)/.test(auditSqlRule))
@@ -7326,6 +7326,34 @@ if (typeof paletteOf !== 'function' || typeof parseColor !== 'function') {
     `${white['--dsw-alias-bg-base']} -> ${white['--dsw-alias-bg-layer-1']}`,
   )
   check('palette: parseColor understands the shapes themes send', ['#abc', '#aabbcc', 'rgb(1, 2, 3)', 'rgba(1, 2, 3, 0.5)'].every((value) => parseColor(value) !== null))
+
+  // A skin that paints a wallpaper behind the app hands out a clear canvas.
+  // The page must stay truly transparent so the wallpaper shows through, while
+  // surfaces that cannot show a picture get the derived opaque recess.
+  const clear = paletteOf({
+    active: {
+      id: 'maid-atelier',
+      colorScheme: 'dark',
+      tokens: {
+        '--dsw-alias-bg-base': 'rgba(0, 0, 0, 0)',
+        '--dsw-alias-bg-layer-1': 'rgba(255, 255, 255, 0.08)',
+        '--dsw-alias-bg-layer-2': 'rgba(255, 255, 255, 0.16)',
+      },
+    },
+    revision: 9,
+  })
+  check('palette: a clear canvas stays transparent', clear['--dsw-alias-bg-base'] === 'transparent', clear['--dsw-alias-bg-base'])
+  check('palette: the recess is opaque even when the page is clear', HEX.test(clear['--dbmcp-recess']), clear['--dbmcp-recess'])
+  check('palette: the recess is the flattened canvas, not dropped', luma(clear['--dbmcp-recess']) < 60, clear['--dbmcp-recess'])
+  check('palette: layers keep the skin raw value when the page is clear', clear['--dsw-alias-bg-layer-1'] === 'rgba(255, 255, 255, 0.08)', clear['--dsw-alias-bg-layer-1'])
+
+  // A probe token wins over the snapshot: the live element knows what the skin
+  // painted, even when a theme record has gone stale.
+  const probed = paletteOf(
+    { active: { id: 'x', colorScheme: 'dark', tokens: { '--dsw-alias-bg-base': 'rgb(10, 10, 10)' } }, revision: 3 },
+    { '--dsw-alias-bg-base': 'transparent' },
+  )
+  check('palette: a probe token overrides the snapshot', probed['--dsw-alias-bg-base'] === 'transparent', probed['--dsw-alias-bg-base'])
 }
 
 const total = passed + failures.length

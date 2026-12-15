@@ -5960,7 +5960,8 @@ export function createHost(options = {}) {
    * fight over the directory's `ui.json`, and the second start would be refused
    * anyway. The instance clears itself when its own idle timer closes it. */
   let standaloneUi = null;
-  async function startStandaloneUi() {
+  async function startStandaloneUi(options = {}) {
+    const takeOver = Boolean(options && options.takeOver === true);
     if (standaloneUi) {
       /* Already serving: hand back the same address rather than start a second
          copy, but open it again — the click means "show me the page". */
@@ -5992,11 +5993,11 @@ export function createHost(options = {}) {
     }
     let app;
     try {
-      app = await module.start({ dir, packageDir });
+      app = await module.start({ dir, packageDir, takeOver });
     } catch (error) {
       /* Another `dsh-db-mcp ui` already owns this directory. That is not a
          failure to report as a bug: its address is the answer, and the reader
-         can simply open it. */
+         can simply open it — or ask to take the directory over. */
       if (error && error.code === "already_running") {
         return {
           status: 409,
@@ -6004,6 +6005,20 @@ export function createHost(options = {}) {
             ok: false,
             error: String((error && error.message) || error),
             code: "already_running",
+            pid: error.pid || null,
+            url: error.url || "",
+          },
+        };
+      }
+      if (error && error.code === "takeover_refused") {
+        return {
+          status: 409,
+          body: {
+            ok: false,
+            error: String((error && error.message) || error),
+            code: "takeover_refused",
+            pid: error.pid || null,
+            url: error.url || "",
           },
         };
       }
@@ -6023,7 +6038,9 @@ export function createHost(options = {}) {
     /* Best effort: the address is returned either way, and a headless machine
        has no browser to open. */
     const opened = app.openBrowser();
-    return { status: 200, body: { ok: true, url: app.startUrl, opened } };
+    const body = { ok: true, url: app.startUrl, opened };
+    if (app.replaced) body.replaced = { pid: app.replaced.pid, url: app.replaced.url };
+    return { status: 200, body };
   }
 
   async function handle(request, response) {
@@ -6281,7 +6298,7 @@ export function createHost(options = {}) {
         return sendJson(response, result.status, result.body);
       }
       if (route === "/ui/start") {
-        const result = await startStandaloneUi();
+        const result = await startStandaloneUi({ takeOver: payload && payload.takeOver === true });
         return sendJson(response, result.status, result.body);
       }
       if (route === "/datasources/delete") {

@@ -78,7 +78,7 @@
         white-space: nowrap;
       }
       .dbmcp-docs:hover {
-        color: var(--dsw-alias-brand-primary);
+        color: color-mix(in srgb, var(--dsw-alias-brand-primary) 55%, var(--dsw-alias-label-primary));
         background: color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, transparent);
       }
       .dbmcp-docs:focus-visible {
@@ -169,7 +169,7 @@
         border-radius: 7px;
       }
       .dbmcp-tab.is-active {
-        color: var(--dsw-alias-brand-primary);
+        color: color-mix(in srgb, var(--dsw-alias-brand-primary) 55%, var(--dsw-alias-label-primary));
         font-weight: 600;
         background: color-mix(in srgb, var(--dsw-alias-brand-primary) 13%, transparent);
       }
@@ -200,7 +200,7 @@
         background: none;
         padding: 4px 2px;
         font: inherit;
-        color: var(--dsw-alias-brand-primary);
+        color: color-mix(in srgb, var(--dsw-alias-brand-primary) 55%, var(--dsw-alias-label-primary));
         cursor: pointer;
         border-radius: 4px;
         border-bottom: 2px solid transparent;
@@ -229,7 +229,7 @@
         border-radius: 4px;
       }
       .dbmcp-title-switch:hover {
-        color: var(--dsw-alias-brand-primary);
+        color: color-mix(in srgb, var(--dsw-alias-brand-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-schema-head {
         margin-bottom: 10px;
@@ -267,7 +267,7 @@
       .dbmcp-btn.is-primary {
         border-color: var(--dsw-alias-brand-primary);
         background: var(--dsw-alias-brand-primary);
-        color: var(--dsw-alias-bg-base);
+        color: var(--dbmcp-recess, var(--dsw-alias-bg-base));
         font-weight: 500;
       }
       .dbmcp-btn.is-primary:hover:not(:disabled) {
@@ -276,7 +276,7 @@
       }
       .dbmcp-btn.is-danger {
         border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, transparent);
-        color: var(--dsw-alias-state-error-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-btn.is-danger:hover:not(:disabled) {
         border-color: var(--dsw-alias-state-error-primary);
@@ -323,11 +323,11 @@
         color: var(--dsw-alias-label-primary);
       }
       .dbmcp-btn.is-plain.is-danger {
-        color: var(--dsw-alias-state-error-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-btn.is-plain.is-danger:hover:not(:disabled) {
         background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 12%, transparent);
-        color: var(--dsw-alias-state-error-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-pill {
         display: inline-flex;
@@ -354,7 +354,7 @@
         color: var(--dsw-alias-label-secondary);
       }
       .dbmcp-note.is-broken {
-        color: var(--dsw-alias-state-warn-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 55%, var(--dsw-alias-label-primary));
       }
       /* The read-only / writable flip. A 36x20 track reads as a control at a
          glance, which is the one thing a pill with a status word on it never
@@ -392,7 +392,7 @@
         width: 16px;
         height: 16px;
         border-radius: 50%;
-        background: var(--dsw-alias-bg-base);
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
         box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
         transition: transform 140ms ease;
       }
@@ -417,7 +417,7 @@
         outline-offset: 2px;
       }
       .dbmcp-hint.is-warn {
-        color: var(--dsw-alias-state-warn-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 55%, var(--dsw-alias-label-primary));
       }
       /* The identifier is the handle every MCP tool takes as its datasource
          argument, so it gets a chip of its own instead of trailing the target
@@ -432,7 +432,7 @@
         border: 1px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 32%, transparent);
         border-radius: 999px;
         background: color-mix(in srgb, var(--dsw-alias-brand-primary) 8%, transparent);
-        color: var(--dsw-alias-brand-primary);
+        color: color-mix(in srgb, var(--dsw-alias-brand-primary) 55%, var(--dsw-alias-label-primary));
         font-family: inherit;
         font-size: 11px;
         line-height: 1.6;
@@ -463,7 +463,7 @@
       .dbmcp-idchip.is-copied {
         border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 55%, transparent);
         background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 10%, transparent);
-        color: var(--dsw-alias-state-success-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-idchip-mark {
         font-size: 11px;
@@ -530,7 +530,7 @@
         font-weight: 600;
       }
       .dbmcp-audit.is-very-slow .dbmcp-audit-ms {
-        color: var(--dsw-alias-state-error-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
         font-weight: 600;
       }
       .dbmcp-audit {
@@ -575,10 +575,10 @@
         font-size: 12px;
       }
       .dbmcp-audit-ok.is-ok {
-        color: var(--dsw-alias-state-success-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-audit-ok.is-error {
-        color: var(--dsw-alias-state-error-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
       }
       /* The statement is the payload of an audit row: the one thing you come to
          this tab to read. It used to be secondary-coloured text inline with the
@@ -592,7 +592,7 @@
         padding: 5px 9px;
         border-left: 3px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 55%, transparent);
         border-radius: 4px 8px 8px 4px;
-        background: var(--dsw-alias-bg-base);
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
         font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
         font-size: 12.5px;
         line-height: 1.45;
@@ -609,8 +609,8 @@
       }
       .dbmcp-audit-sql.is-error {
         border-left-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 65%, transparent);
-        background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 7%, var(--dsw-alias-bg-base));
-        color: var(--dsw-alias-state-error-primary);
+        background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 7%, var(--dbmcp-recess, var(--dsw-alias-bg-base)));
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
       }
       /* One height for everything in the strip — the two arrows, every number
          and the ellipses — so the band never steps when a box grows to fit a
@@ -677,7 +677,7 @@
       .dbmcp-audit-page-btn.is-current {
         border-color: var(--dsw-alias-brand-primary);
         background: var(--dsw-alias-brand-primary);
-        color: var(--dsw-alias-bg-base);
+        color: var(--dbmcp-recess, var(--dsw-alias-bg-base));
         cursor: default;
       }
       .dbmcp-audit-page-btn.is-gap {
@@ -795,7 +795,7 @@
         padding: 6px 8px;
         border: 1px solid transparent;
         border-radius: 8px;
-        background: var(--dsw-alias-bg-base);
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
         color: var(--dsw-alias-label-primary);
         font: inherit;
         font-size: 13px;
@@ -857,7 +857,7 @@
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
-        font-family: var(--dsw-alias-font-mono);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
         font-size: 12px;
         color: var(--dsw-alias-label-primary);
       }
@@ -900,7 +900,7 @@
         padding: 6px 8px;
         border: 1px solid var(--dsw-alias-border-l1);
         border-radius: 8px;
-        background: var(--dsw-alias-bg-base);
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
         color: var(--dsw-alias-label-primary);
         font: inherit;
         text-align: left;
@@ -947,7 +947,7 @@
         gap: 6px;
       }
       .dbmcp-scene-candidate {
-        font-family: var(--dsw-alias-font-mono);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
         font-size: 12px;
         color: var(--dsw-alias-label-primary);
       }
@@ -994,7 +994,7 @@
         font-size: 12px;
       }
       .dbmcp-scene-preview tr.is-zero td {
-        background: color-mix(in srgb, var(--dsw-alias-state-warning-primary) 8%, transparent);
+        background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 8%, transparent);
       }
       /* Weak links: a flat row of small controls — stage, its column, the column
          to compare, the rule, and the minutes box only for that rule. */
@@ -1035,7 +1035,7 @@
         padding: 10px;
         border: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, var(--dsw-alias-border-l1));
         border-radius: 10px;
-        background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 6%, var(--dsw-alias-bg-base));
+        background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 6%, var(--dbmcp-recess, var(--dsw-alias-bg-base)));
       }
       /* Sub-view header row: where you came from, which connection it is, and
          the identifier to hand to the agent — all on one line. */
@@ -1137,7 +1137,7 @@
         padding: 6px 8px;
         border: 1px solid transparent;
         border-radius: 8px;
-        background: var(--dsw-alias-bg-base);
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
         color: var(--dsw-alias-label-primary);
         font: inherit;
         font-size: 13px;
@@ -1229,7 +1229,7 @@
         padding: 6px 10px;
         border: 1px solid var(--dsw-alias-border-l1);
         border-radius: 8px;
-        background: var(--dsw-alias-bg-base);
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
         font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
         font-size: 12px;
         color: var(--dsw-alias-label-primary);
@@ -1510,7 +1510,7 @@
         overflow: auto;
         border: 1px solid var(--dsw-alias-border-l1);
         border-radius: 8px;
-        background: var(--dsw-alias-bg-base);
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
       }
       .dbmcp-scope-table {
         width: 100%;
@@ -1673,9 +1673,9 @@
         padding: 8px 10px;
         border: 1px solid var(--dsw-alias-border-l1);
         border-radius: 6px;
-        background: var(--dsw-alias-bg-base);
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
         color: var(--dsw-alias-label-secondary);
-        font-family: var(--dsw-alias-font-mono);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
         font-size: 11px;
         line-height: 1.5;
         white-space: pre-wrap;
@@ -1805,7 +1805,7 @@
         align-items: center;
         gap: 8px;
         flex-wrap: wrap;
-        color: var(--dsw-alias-state-error-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-fail-tri {
         flex: 0 0 auto;
@@ -1886,10 +1886,10 @@
         background: currentColor;
       }
       .dbmcp-stat.is-ok {
-        color: var(--dsw-alias-state-success-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-stat.is-error {
-        color: var(--dsw-alias-state-error-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-stat-sep {
         width: 1px;
@@ -1937,10 +1937,10 @@
         background: currentColor;
       }
       .dbmcp-status-dot.is-ok {
-        color: var(--dsw-alias-state-success-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-status-dot.is-error {
-        color: var(--dsw-alias-state-error-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-chips {
         display: flex;
@@ -1973,16 +1973,16 @@
       .dbmcp-chip.is-active {
         background: var(--dsw-alias-label-primary);
         border-color: var(--dsw-alias-label-primary);
-        color: var(--dsw-alias-bg-base);
+        color: var(--dbmcp-recess, var(--dsw-alias-bg-base));
       }
       .dbmcp-chip.is-warn {
-        color: var(--dsw-alias-state-error-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
         border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 35%, transparent);
       }
       .dbmcp-chip.is-warn.is-active {
         background: var(--dsw-alias-state-error-primary);
         border-color: var(--dsw-alias-state-error-primary);
-        color: var(--dsw-alias-bg-base);
+        color: var(--dbmcp-recess, var(--dsw-alias-bg-base));
       }
       .dbmcp-chip-count {
         opacity: 0.7;
@@ -2166,7 +2166,7 @@
       .dbmcp-bulk-count {
         font-size: 12px;
         font-weight: 600;
-        color: var(--dsw-alias-brand-primary);
+        color: color-mix(in srgb, var(--dsw-alias-brand-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-bulk-group {
         display: flex;
@@ -2273,10 +2273,10 @@
         color: var(--dsw-alias-label-secondary);
       }
       .dbmcp-probe.is-ok {
-        color: var(--dsw-alias-state-success-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-probe.is-error {
-        color: var(--dsw-alias-state-error-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
       }
       /* A notice is the panel's voice, so it is tinted: a plain bordered box the
          same colour as everything else was easy to read past. */
@@ -2327,8 +2327,8 @@
         font-size: 13px;
       }
       .dbmcp-danger-word code {
-        font-family: var(--dsw-alias-font-mono);
-        background: var(--dsw-alias-bg-base);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
         border: 1px solid var(--dsw-alias-border-l2);
         border-radius: 5px;
         padding: 1px 5px;
@@ -2357,7 +2357,7 @@
       }
       .dbmcp-problems-title {
         font-weight: 600;
-        color: var(--dsw-alias-state-error-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-problems-list {
         list-style: none;
@@ -2381,7 +2381,7 @@
         background: none;
         padding: 0;
         font: inherit;
-        color: var(--dsw-alias-state-error-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
         cursor: pointer;
         text-decoration: underline;
         text-underline-offset: 2px;
@@ -2499,7 +2499,7 @@
         border: 1px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 35%, transparent);
         border-radius: 6px;
         background: color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, transparent);
-        color: var(--dsw-alias-brand-primary);
+        color: color-mix(in srgb, var(--dsw-alias-brand-primary) 55%, var(--dsw-alias-label-primary));
         font-size: 11px;
         line-height: 1;
         padding: 4px 8px;
@@ -2650,10 +2650,10 @@
         white-space: nowrap;
       }
       .dbmcp-parse.is-ok {
-        color: var(--dsw-alias-state-success-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-parse.is-bad {
-        color: var(--dsw-alias-state-warn-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-advanced {
         grid-column: 1 / -1;
@@ -2680,7 +2680,7 @@
         box-sizing: border-box;
         border: 1px solid var(--dsw-alias-border-l1);
         border-radius: 8px;
-        background: var(--dsw-alias-bg-base);
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
         color: var(--dsw-alias-label-primary);
         font: inherit;
         font-size: 13px;
@@ -2806,7 +2806,7 @@
       .dbmcp-sql-own-table th {
         font-weight: 600;
         color: var(--dsw-alias-label-secondary);
-        background: var(--dsw-alias-bg-base);
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
       }
       /* A result is as wide as the statement asked for, and the card is not
          going to grow to fit it: a select-all over a wide table would push the
@@ -2854,7 +2854,7 @@
       .dbmcp-sql-sort .dbmcp-sql-arrow {
         margin-left: 4px;
         font-size: 10px;
-        color: var(--dsw-alias-brand-primary);
+        color: color-mix(in srgb, var(--dsw-alias-brand-primary) 62%, var(--dsw-alias-label-primary));
       }
       /* A header takes focus because it answers Enter and Space, so it has to
          show where the focus is: the arrow moves with a sort, not with a tab. */
@@ -3137,20 +3137,20 @@
       }
       .dbmcp-edge-chip.is-pending {
         border-color: var(--dsw-alias-state-warn-primary);
-        color: var(--dsw-alias-state-warn-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-edge-chip.is-confirmed {
         border-color: var(--dsw-alias-state-idle-primary);
-        color: var(--dsw-alias-state-idle-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-idle-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-edge-chip.is-trusted {
         border-color: var(--dsw-alias-state-success-primary);
-        color: var(--dsw-alias-state-success-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-edge-chip.is-stale,
       .dbmcp-edge-chip.is-rejected {
         border-color: var(--dsw-alias-state-error-primary);
-        color: var(--dsw-alias-state-error-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-edge-meta {
         margin: 4px 0 0;
@@ -3171,11 +3171,11 @@
       }
       .dbmcp-edge-why {
         margin: 4px 0 0;
-        color: var(--dsw-alias-state-error-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-edge-error {
         margin: 6px 0 0;
-        color: var(--dsw-alias-state-error-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-edge-actions {
         margin-top: 8px;
@@ -3186,7 +3186,7 @@
         padding: 8px 10px;
         border: 1px solid var(--dsw-alias-border-l1);
         border-radius: 8px;
-        background: var(--dsw-alias-bg-base);
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
       }
       .dbmcp-edge-form.is-new {
         margin: 10px 0 0;
@@ -3249,7 +3249,7 @@
         flex-direction: column;
         gap: 2px;
         padding: 6px 8px;
-        border: 1px solid var(--dsw-alias-border-color-secondary);
+        border: 1px solid var(--dsw-alias-border-l1);
         border-radius: 4px;
       }
       /* Paragraphs inside a row sit on the row's own 2px rhythm: a
@@ -3272,17 +3272,17 @@
         border-left-width: 3px;
       }
       .dbmcp-stage-row.is-incomplete {
-        border-color: color-mix(in srgb, var(--dsw-alias-state-warning-primary) 55%, var(--dsw-alias-border-color-secondary));
-        background: color-mix(in srgb, var(--dsw-alias-state-warning-primary) 6%, transparent);
+        border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 55%, var(--dsw-alias-border-l1));
+        background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 6%, transparent);
       }
       /* A stage waiting on a scan decision is tinted like an unfinished one,
          but keeps its rows: the reader can still see what a cheaper column read. */
       .dbmcp-stage-row.is-pending {
-        border-color: color-mix(in srgb, var(--dsw-alias-state-warning-primary) 55%, var(--dsw-alias-border-color-secondary));
-        background: color-mix(in srgb, var(--dsw-alias-state-warning-primary) 6%, transparent);
+        border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 55%, var(--dsw-alias-border-l1));
+        background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 6%, transparent);
       }
       .dbmcp-stage-warning {
-        color: var(--dsw-alias-state-warning-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-stage-weakrule {
         font-size: 11px;
@@ -3302,7 +3302,7 @@
       .dbmcp-stage-amount,
       .dbmcp-stage-time {
         font-size: 11px;
-        color: var(--dsw-alias-text-secondary);
+        color: var(--dsw-alias-label-secondary);
       }
       .dbmcp-stage-feedback,
       .dbmcp-stage-more {
@@ -3402,7 +3402,7 @@
         grid-column: 1 / -1;
       }
       .dbmcp-trace-cut {
-        color: var(--dsw-alias-state-warn-primary);
+        color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 55%, var(--dsw-alias-label-primary));
         border-color: var(--dsw-alias-state-warn-primary);
       }
       .dbmcp-trace-judge {
@@ -3503,7 +3503,7 @@
         stroke-width: 2;
       }
       .dbmcp-ov-node {
-        fill: var(--dsw-alias-bg-base);
+        fill: var(--dbmcp-recess, var(--dsw-alias-bg-base));
         stroke: var(--dsw-alias-border-l1);
         stroke-width: 1;
       }
@@ -3576,7 +3576,7 @@
         padding: 0 5px;
         border-radius: 999px;
         color: var(--dsw-alias-label-secondary);
-        background: var(--dsw-alias-bg-base);
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
         border: 1px solid var(--dsw-alias-border-l1);
         font-variant-numeric: tabular-nums;
       }
@@ -3634,11 +3634,11 @@
       .dbmcp-trace-table th {
         font-weight: 600;
         color: var(--dsw-alias-label-secondary);
-        background: var(--dsw-alias-bg-base);
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
       }
       .dbmcp-trace-table th.is-bound,
       .dbmcp-trace-table td.is-bound {
-        color: var(--dsw-alias-brand-primary);
+        color: color-mix(in srgb, var(--dsw-alias-brand-primary) 55%, var(--dsw-alias-label-primary));
         background: var(--dsw-alias-bg-layer-2);
       }
       .dbmcp-trace-candidates {
@@ -3679,7 +3679,7 @@
       }
       .dbmcp-edge-chip.is-scene {
         border-color: var(--dsw-alias-brand-primary);
-        color: var(--dsw-alias-brand-primary);
+        color: color-mix(in srgb, var(--dsw-alias-brand-primary) 55%, var(--dsw-alias-label-primary));
       }
       .dbmcp-edge-chip.is-outside {
         border-style: dashed;

@@ -352,6 +352,20 @@ function deadPid() {
   return child.pid
 }
 
+/** Wait until a pid we spawned has actually exited. */
+async function waitForPid(pid, ms) {
+  const deadline = Date.now() + ms
+  for (;;) {
+    try {
+      process.kill(pid, 0)
+    } catch {
+      return true
+    }
+    if (Date.now() >= deadline) return false
+    await new Promise((done) => setTimeout(done, 50))
+  }
+}
+
 /** A socket that accepts a connection and then says nothing, ever. */
 function silentListener() {
   const sockets = new Set()
@@ -1001,6 +1015,139 @@ async function main() {
         await recovered.close()
       } finally {
         broken.remove()
+      }
+    } finally {
+      if (first) await first.close()
+      if (second) await second.close()
+      box.remove()
+    }
+  }
+
+  /* --- 6b. taking over a directory held by an earlier standalone page ------ */
+  {
+    const box = sandbox()
+    let first
+    let second
+    try {
+      first = await start({ dir: box.runtime })
+      /* A takeover of our own process is never allowed: the record names the
+         caller, so signalling it would kill the process doing the asking. */
+      await first.close()
+      first = null
+
+      const selfRecord = {
+        instance: 'someone-else',
+        pid: process.pid,
+        port: 65535,
+        url: 'http://127.0.0.1:65535/',
+        runtime: box.runtime,
+        startedAt: new Date().toISOString(),
+      }
+      writeFileSync(join(box.runtime, 'ui.json'), JSON.stringify(selfRecord), 'utf8')
+      let selfRefusal = null
+      try {
+        second = await start({ dir: box.runtime, takeOver: true })
+      } catch (error) {
+        selfRefusal = error
+      }
+      check('takeover: a record naming this very process is refused', Boolean(selfRefusal) && selfRefusal.code === 'takeover_refused', selfRefusal ? selfRefusal.code : 'accepted')
+      if (second) {
+        await second.close()
+        second = null
+      }
+
+      /* A live pid that is not our page: held by an unrelated process, or an
+         address that does not answer with the page's title. */
+      const holder = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
+      try {
+        const fakeRecord = {
+          instance: 'not-our-page',
+          pid: holder.pid,
+          port: 65535,
+          url: 'http://127.0.0.1:65535/',
+          runtime: box.runtime,
+          startedAt: new Date().toISOString(),
+        }
+        writeFileSync(join(box.runtime, 'ui.json'), JSON.stringify(fakeRecord), 'utf8')
+        let fakeRefusal = null
+        try {
+          second = await start({ dir: box.runtime, takeOver: true })
+        } catch (error) {
+          fakeRefusal = error
+        }
+        check('takeover: a pid that does not introduce itself is refused', Boolean(fakeRefusal) && fakeRefusal.code === 'takeover_refused', fakeRefusal ? fakeRefusal.code : 'accepted')
+        if (second) {
+          await second.close()
+          second = null
+        }
+      } finally {
+        try {
+          holder.kill()
+        } catch {
+          /* already gone */
+        }
+      }
+
+      /* A real standalone page: the record it leaves behind must be taken over
+         for real — the old process stops, nothing keeps the port, and the new
+         start reports which one it replaced. */
+      const dirLiteral = JSON.stringify(box.runtime)
+      const child = spawn(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          `import { start } from ${JSON.stringify(new URL('../ui/server.mjs', import.meta.url).href)};
+           const app = await start({ dir: ${dirLiteral} });
+           console.log('PORT=' + app.port);
+           setInterval(() => {}, 1000);`,
+        ],
+        { stdio: ['ignore', 'pipe', 'pipe'] },
+      )
+      let oldPid = null
+      let oldPort = null
+      try {
+        const line = await new Promise((resolve, reject) => {
+          let buf = ''
+          const timer = setTimeout(() => reject(new Error('the holder never printed its port')), 8000)
+          child.stdout.on('data', (chunk) => {
+            buf += chunk.toString()
+            const match = /PORT=(\d+)/.exec(buf)
+            if (match) {
+              clearTimeout(timer)
+              resolve(match[0])
+            }
+          })
+          child.once('exit', () => reject(new Error('the holder exited before printing its port')))
+        })
+        oldPort = Number(/PORT=(\d+)/.exec(line)[1])
+        oldPid = child.pid
+        let taken = null
+        try {
+          taken = await start({ dir: box.runtime, takeOver: true })
+        } catch (error) {
+          taken = error
+        }
+        check('takeover: a live standalone page is replaced', taken && taken.port > 0, taken ? String(taken.code || taken.port) : '')
+        check(
+          'takeover: the new start reports the old holder',
+          Boolean(taken && taken.replaced) && taken.replaced.pid === oldPid && /^http:\/\/127\.0\.0\.1:\d+\/$/.test(taken.replaced.url || ''),
+          taken ? JSON.stringify(taken.replaced) : '',
+        )
+        const dead = await waitForPid(oldPid, 5000)
+        check('takeover: the old holder is gone', dead, `pid=${oldPid}`)
+        const fresh = await raw(taken.port, { path: '/' })
+        check('takeover: the new page answers', fresh.status === 200 && fresh.text.includes('<title>dsh-db-mcp</title>'), `status=${fresh.status}`)
+        const record = JSON.parse(readFileSync(join(box.runtime, 'ui.json'), 'utf8'))
+        check('takeover: the record now names the new holder', record.pid === process.pid && record.port === taken.port, JSON.stringify({ pid: record.pid, port: record.port }))
+        await taken.close()
+        second = null
+      } finally {
+        try {
+          child.kill()
+        } catch {
+          /* already gone */
+        }
       }
     } finally {
       if (first) await first.close()

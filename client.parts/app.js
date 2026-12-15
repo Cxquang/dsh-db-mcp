@@ -34,17 +34,49 @@
        dissolve into the picture and labels lose contrast. Re-derive solid
        equivalents of the alias tokens from the active palette and overlay them
        on the panel subtree, so the panel reads the same on white, black and
-       wallpapered themes. */
+       wallpapered themes.
+
+       A theme can also give plugins their own tokens (the maid-atelier skin
+       paints label colours on `[data-plugin-panel]`, not on the root), and the
+       theme service's snapshot does not carry those. A hidden probe carrying
+       `data-plugin-panel` therefore sits under `<body>` and its computed style
+       is read for the tokens the stylesheet needs. When the canvas itself is
+       transparent (`bg-base` alpha ≈ 0) the page keeps a truly transparent
+       background and every well/input/table that cannot show the wallpaper
+       uses the derived opaque `--dbmcp-recess` instead. */
 
     let themeService = null
     const themeSubs = new Set()
     const NO_PALETTE = Object.freeze({})
     let paletteCache = NO_PALETTE
     let paletteKey = ''
+    let probeTokens = null
+    let probeTokensKey = ''
+    let probeNode = null
+    let probeObserver = null
+
+    /* The alias tokens the stylesheet reads, in one list so the probe, the
+       snapshot key and the palette cannot drift apart. */
+    const PALETTE_TOKENS = [
+      '--dsw-alias-bg-base',
+      '--dsw-alias-bg-layer-1',
+      '--dsw-alias-bg-layer-2',
+      '--dsw-alias-border-l1',
+      '--dsw-alias-border-l2',
+      '--dsw-alias-label-primary',
+      '--dsw-alias-label-secondary',
+      '--dsw-alias-brand-primary',
+      '--dsw-alias-state-success-primary',
+      '--dsw-alias-state-warn-primary',
+      '--dsw-alias-state-error-primary',
+      '--dsw-alias-state-idle-primary',
+    ]
 
     function parseColor(value) {
       if (typeof value !== 'string') return null
       const text = value.trim()
+      if (!text) return null
+      if (text.toLowerCase() === 'transparent') return { r: 0, g: 0, b: 0, a: 0 }
       let match = /^#([0-9a-f]{3,8})$/i.exec(text)
       if (match) {
         let hex = match[1]
@@ -93,15 +125,26 @@
       return '#' + channel(color.r) + channel(color.g) + channel(color.b)
     }
 
-    function paletteOf(snapshot) {
+    function paletteOf(snapshot, probeTokensIn) {
       const active = (snapshot && snapshot.active) || {}
-      const tokens = active.tokens || {}
+      const tokens = { ...(active.tokens || {}), ...(probeTokensIn || {}) }
       const dark = active.colorScheme === 'dark'
       const floor = dark ? { r: 12, g: 12, b: 14, a: 1 } : { r: 255, g: 255, b: 255, a: 1 }
       const token = (name) => parseColor(tokens[name])
 
       const baseRaw = token('--dsw-alias-bg-base')
+      /* A skin that paints a wallpaper behind the app gives the plugin a fully
+         transparent canvas. Keep the page truly transparent then, and hand the
+         surfaces that cannot show a picture the derived opaque recess. */
+      const transparent = Boolean(baseRaw && baseRaw.a <= 0.02)
       const canvas = baseRaw ? composite(baseRaw, floor) : floor
+      const keepRaw = (name, fallback) => {
+        if (transparent) {
+          const text = typeof tokens[name] === 'string' ? tokens[name].trim() : ''
+          if (text) return text
+        }
+        return fallback
+      }
 
       const layerRaw = token('--dsw-alias-bg-layer-1')
       let surface = layerRaw ? composite(layerRaw, canvas) : canvas
@@ -133,10 +176,10 @@
       }
 
       return {
-        '--dsw-alias-bg-base': toCss(canvas),
-        '--dsw-alias-bg-layer-1': toCss(surface),
-        '--dsw-alias-bg-layer-2': toCss(surface2),
-        '--dsw-alias-bg-overlay': toCss(surface2),
+        '--dsw-alias-bg-base': transparent ? 'transparent' : toCss(canvas),
+        '--dsw-alias-bg-layer-1': keepRaw('--dsw-alias-bg-layer-1', toCss(surface)),
+        '--dsw-alias-bg-layer-2': keepRaw('--dsw-alias-bg-layer-2', toCss(surface2)),
+        '--dsw-alias-bg-overlay': keepRaw('--dsw-alias-bg-layer-2', toCss(surface2)),
         '--dsw-alias-border-l1': toCss(line),
         '--dsw-alias-border-l2': toCss(line2),
         '--dsw-alias-label-primary': toCss(ink),
@@ -146,7 +189,91 @@
         '--dsw-alias-state-warn-primary': toCss(accent('--dsw-alias-state-warn-primary', { r: 191, g: 128, b: 20, a: 1 })),
         '--dsw-alias-state-error-primary': toCss(accent('--dsw-alias-state-error-primary', { r: 213, g: 68, b: 68, a: 1 })),
         '--dsw-alias-state-idle-primary': toCss(accent('--dsw-alias-state-idle-primary', mixColor(surface, ink, 0.4))),
+        /* Surfaces that cannot show the wallpaper (wells, inputs, tables, text on
+           a filled accent) need an opaque colour; this is the canvas flattened
+           against the theme's floor, even when the page itself stays clear. */
+        '--dbmcp-recess': toCss(canvas),
       }
+    }
+
+    /* The probe is a hidden div carrying `data-plugin-panel`: a skin paints
+       plugin-only tokens (label colours, often on the panel attribute itself)
+       that the theme service's snapshot does not carry. Reading the computed
+       style from such a node is the only way those tokens reach the panel. */
+    function probeKeyOf(tokens) {
+      let key = ''
+      for (const name of PALETTE_TOKENS) key += name + ':' + (tokens && tokens[name] ? tokens[name] : '') + ';'
+      return key
+    }
+
+    function readProbeTokens() {
+      if (typeof document === 'undefined' || !probeNode) return null
+      const style = typeof getComputedStyle === 'function' ? getComputedStyle(probeNode) : null
+      if (!style) return null
+      const tokens = {}
+      let any = false
+      for (const name of PALETTE_TOKENS) {
+        const value = String(style.getPropertyValue(name) || '').trim()
+        if (value) {
+          tokens[name] = value
+          any = true
+        }
+      }
+      return any ? tokens : null
+    }
+
+    function syncProbeTokens() {
+      const tokens = readProbeTokens()
+      const key = probeKeyOf(tokens)
+      if (key === probeTokensKey && (tokens === null) === (probeTokens === null)) return
+      probeTokensKey = key
+      probeTokens = tokens
+      refreshPalette()
+    }
+
+    function ensureProbe() {
+      if (typeof document === 'undefined' || !document.body) return
+      if (!probeNode || !probeNode.isConnected) {
+        const node = document.createElement('div')
+        node.setAttribute('data-plugin-panel', '')
+        node.setAttribute('aria-hidden', 'true')
+        node.style.display = 'none'
+        document.body.appendChild(node)
+        probeNode = node
+      }
+      syncProbeTokens()
+    }
+
+    function startProbeObserver() {
+      ensureProbe()
+      if (typeof MutationObserver !== 'function' || probeObserver) return
+      const onChange = () => {
+        ensureProbe()
+        syncProbeTokens()
+      }
+      probeObserver = new MutationObserver(onChange)
+      probeObserver.observe(document.body, {
+        attributes: true,
+        attributeFilter: [
+          'class',
+          'style',
+          'data-theme',
+          'data-ds-dark-theme',
+          'data-dsh-maid-atelier',
+          'data-maid-panel-page',
+        ],
+      })
+      if (document.documentElement) {
+        probeObserver.observe(document.documentElement, {
+          attributes: true,
+          attributeFilter: ['class', 'style', 'data-theme', 'data-ds-dark-theme', 'data-dsh-maid-atelier'],
+        })
+      }
+    }
+
+    function refreshPalette() {
+      paletteKey = ''
+      themeSubs.forEach((notify) => notify())
     }
 
     function paletteSnapshot() {
@@ -158,10 +285,12 @@
       } catch (error) {
         return NO_PALETTE
       }
-      const key = `${(snapshot && snapshot.revision) || ''}:${(snapshot && snapshot.preference) || ''}`
+      const key =
+        `${(snapshot && snapshot.revision) || ''}:${(snapshot && snapshot.preference) || ''}:` +
+        probeKeyOf(probeTokens)
       if (key !== paletteKey) {
         paletteKey = key
-        paletteCache = paletteOf(snapshot)
+        paletteCache = paletteOf(snapshot, probeTokens)
       }
       return paletteCache
     }
@@ -4721,11 +4850,17 @@ function groupTables(tables) {
          starts a duplicate. */
       const [webUiBusy, setWebUiBusy] = React.useState(false)
       const [webUiError, setWebUiError] = React.useState(null)
-      const openStandaloneUi = async () => {
+      const [webUiOccupied, setWebUiOccupied] = React.useState(null)
+      const [webUiNotice, setWebUiNotice] = React.useState(null)
+      const openStandaloneUi = async (takeOver) => {
         setWebUiBusy(true)
         setWebUiError(null)
+        if (!takeOver) {
+          setWebUiOccupied(null)
+          setWebUiNotice(null)
+        }
         try {
-          const data = await apiPost('/ui/start', {})
+          const data = await apiPost('/ui/start', takeOver ? { takeOver: true } : {})
           if (!data || data.ok === false || !data.url) {
             setWebUiError(
               fmt(t('header.webUiFailed'), {
@@ -4734,11 +4869,29 @@ function groupTables(tables) {
             )
             return
           }
+          if (data.replaced) {
+            setWebUiOccupied(null)
+            setWebUiNotice(
+              fmt(t('header.webUiTakenOver'), {
+                pid: data.replaced.pid,
+                url: data.replaced.url,
+              }),
+            )
+          }
           /* The host already asked the OS browser to open it; this window is
              only a fallback for the case where that did not happen. */
           if (data.opened !== true) window.open(data.url, '_blank', 'noreferrer')
         } catch (error) {
-          setWebUiError(fmt(t('header.webUiFailed'), { reason: messageOf(error.payload, 500) }))
+          const payload = error && error.payload
+          if (payload && payload.code === 'already_running') {
+            setWebUiOccupied({
+              pid: payload.pid == null ? '?' : payload.pid,
+              url: payload.url || '',
+            })
+            setWebUiError(null)
+          } else {
+            setWebUiError(fmt(t('header.webUiFailed'), { reason: messageOf(payload, 500) }))
+          }
         } finally {
           setWebUiBusy(false)
         }
@@ -12785,6 +12938,25 @@ function groupTables(tables) {
                 webUiBusy ? t('header.webUiBusy') : t('header.webUi'),
                 h('span', { className: 'dbmcp-docs-arrow', 'aria-hidden': 'true' }, '↗'),
               ),
+          webUiNotice ? h('span', { className: 'dbmcp-hint' }, webUiNotice) : null,
+          webUiOccupied
+            ? h(
+                'span',
+                { className: 'dbmcp-hint' },
+                fmt(t('header.webUiOccupied'), { pid: webUiOccupied.pid, url: webUiOccupied.url }),
+                ' ',
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dbmcp-btn is-small',
+                    disabled: webUiBusy,
+                    onClick: () => void openStandaloneUi(true),
+                  },
+                  t('header.webUiTakeOver'),
+                ),
+              )
+            : null,
           webUiError ? h('span', { className: 'dbmcp-hint is-error' }, webUiError) : null,
           h(
             'span',
@@ -12986,16 +13158,38 @@ function groupTables(tables) {
         /* Two ways the active theme can change under us: the service tells its
            own subscribers, and the host echoes a theme/change event. Listen to
            both; either one invalidates the cached palette. */
-        const refreshPalette = () => {
-          paletteKey = ''
-          themeSubs.forEach((notify) => notify())
-        }
         if (themeService && typeof themeService.subscribe === 'function') {
           ctx.effect(() => themeService.subscribe(refreshPalette))
         }
         if (typeof ctx.on === 'function') {
           ctx.effect(() => ctx.on('theme/change', refreshPalette))
         }
+        /* A skin can repaint the body's attributes without the theme service
+           seeing it (a wallpaper toggled in its own panel), so watch the probe
+           too: the panel's tokens are read from the DOM, not from the snapshot. */
+        ensureProbe()
+        ctx.effect(() => {
+          startProbeObserver()
+          const onChange = () => {
+            ensureProbe()
+            syncProbeTokens()
+          }
+          /* The probe may be mounted later than this module, or replaced by a
+             shell that re-renders the body; a timer-free observer over body's
+             child list catches the first case without polling. */
+          let bodyObserver = null
+          if (typeof MutationObserver === 'function') {
+            bodyObserver = new MutationObserver(onChange)
+            bodyObserver.observe(document.body, { childList: true })
+          }
+          return () => {
+            if (bodyObserver) bodyObserver.disconnect()
+            if (probeObserver) {
+              probeObserver.disconnect()
+              probeObserver = null
+            }
+          }
+        })
         ctx.effect(() => ctx.locale.register(NS, 'en', DICT.en))
         ctx.effect(() => ctx.locale.register(NS, 'zh', DICT.zh))
 

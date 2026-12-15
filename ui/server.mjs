@@ -202,6 +202,8 @@ function claimInstance(dir, record) {
         `). Stop it first, or remove ${instanceFile(dir)} if you are sure it is gone.`,
     )
     error.code = 'already_running'
+    error.pid = existing.pid
+    error.url = existing.url || ''
     throw error
   }
   mkdirSync(dir, { recursive: true })
@@ -235,6 +237,92 @@ function openBrowser(url) {
   } catch {
     return false
   }
+}
+
+/** The address a running instance advertises must be exactly the loopback page
+ *  this program serves. The ticket never reaches disk, so the recorded URL is
+ *  the only way back in; a record naming anything else is not ours to trust. */
+function loopbackUrl(value) {
+  if (typeof value !== 'string' || !value) return null
+  let url
+  try {
+    url = new URL(value)
+  } catch {
+    return null
+  }
+  if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1') return null
+  if (url.pathname !== '/') return null
+  if (url.search || url.hash) return null
+  if (!/^\d+$/.test(url.port) || Number(url.port) <= 0) return null
+  return url
+}
+
+/** Wait up to `ms` for `pid` to disappear. `true` means it is gone. */
+async function waitForExit(pid, ms) {
+  const deadline = Date.now() + ms
+  for (;;) {
+    if (!pidAlive(pid)) return true
+    if (Date.now() >= deadline) return false
+    await new Promise((done) => setTimeout(done, 50))
+  }
+}
+
+/** Stop the process that holds a runtime directory's record, and only when the
+ *  record proves it is a dsh-db-mcp standalone page: its pid is alive and is
+ *  not this process, its URL is the loopback address on the recorded port, and
+ *  that origin answers GET / with 200 and the page's own title. Anything else
+ *  is refused — a bad record must never become a way to signal another
+ *  program. Returns the old `{pid, url}` once the holder is gone. */
+async function takeOverInstance(existing) {
+  const refuse = (reason) => {
+    const error = new Error(`refusing to take over the recorded dsh-db-mcp ui: ${reason}`)
+    error.code = 'takeover_refused'
+    error.pid = existing && existing.pid
+    error.url = (existing && existing.url) || ''
+    return error
+  }
+  if (!existing || typeof existing !== 'object') {
+    const error = refuse('there is no readable record')
+    error.code = 'already_running'
+    throw error
+  }
+  if (!Number.isInteger(existing.pid) || existing.pid <= 0) throw refuse('the recorded pid is not a positive integer')
+  if (existing.pid === process.pid) throw refuse('the record names this very process')
+  if (!pidAlive(existing.pid)) throw refuse('the recorded process is not running')
+  const url = loopbackUrl(existing.url)
+  if (!url) throw refuse('the recorded address is not a loopback page address')
+  if (Number(url.port) !== existing.port) throw refuse('the recorded address does not match the recorded port')
+
+  let response
+  try {
+    response = await fetch(`${url.origin}/`, { signal: AbortSignal.timeout(2500), redirect: 'manual' })
+  } catch (error) {
+    throw refuse(`the recorded address did not answer (${String((error && error.message) || error)})`)
+  }
+  let text = ''
+  try {
+    text = await response.text()
+  } catch {
+    text = ''
+  }
+  if (response.status !== 200) throw refuse(`the recorded address answered ${response.status}`)
+  if (!text.includes('<title>dsh-db-mcp</title>')) throw refuse('the recorded address does not identify itself as dsh-db-mcp')
+
+  const pid = existing.pid
+  try {
+    process.kill(pid, 'SIGTERM')
+  } catch (error) {
+    if (!error || error.code !== 'ESRCH') throw refuse(`could not signal pid ${pid} (${String((error && error.code) || error)})`)
+  }
+  if (!(await waitForExit(pid, 3000))) {
+    try {
+      process.kill(pid, 'SIGKILL')
+    } catch (error) {
+      if (!error || error.code !== 'ESRCH') throw refuse(`could not force pid ${pid} to stop (${String((error && error.code) || error)})`)
+    }
+    if (!(await waitForExit(pid, 2000))) throw refuse(`pid ${pid} is still running after a forced stop`)
+  }
+  return { pid, url: url.origin + '/' }
 }
 
 export async function start(options = {}) {
@@ -497,14 +585,29 @@ export async function start(options = {}) {
     runtime: dir,
     startedAt: new Date().toISOString(),
   }
+  let replaced = null
   try {
     claimInstance(dir, record)
   } catch (error) {
-    /* Somebody else owns the directory: give the port back before failing, so a
-       refused start leaves nothing behind. */
-    await new Promise((done) => server.close(done))
-    if (typeof host.dispose === 'function') await host.dispose()
-    throw error
+    /* Somebody else owns the directory. When asked to take over, prove the
+       record and stop that holder; otherwise give the port back before failing,
+       so a refused start leaves nothing behind. */
+    if (error && error.code === 'already_running' && options.takeOver === true) {
+      let taken = null
+      try {
+        taken = await takeOverInstance(readInstance(dir))
+        claimInstance(dir, record)
+        replaced = taken
+      } catch (takeError) {
+        await new Promise((done) => server.close(done))
+        if (typeof host.dispose === 'function') await host.dispose()
+        throw takeError
+      }
+    } else {
+      await new Promise((done) => server.close(done))
+      if (typeof host.dispose === 'function') await host.dispose()
+      throw error
+    }
   }
 
   const idle = setInterval(() => {
@@ -554,6 +657,9 @@ export async function start(options = {}) {
     token,
     ticket,
     idleMs,
+    /* The previous holder this start replaced, as `{pid, url}`, or null when
+       this was a fresh start. The Host reports it so the panel can say so. */
+    replaced,
     get exchanged() {
       return exchanged
     },
