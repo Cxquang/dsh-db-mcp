@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url'
 const here = path.dirname(fileURLToPath(import.meta.url))
 const source = fs.readFileSync(path.join(here, '..', 'client.js'), 'utf8')
 const hostSource = fs.readFileSync(path.join(here, '..', 'src', 'host.js'), 'utf8')
+const styleSource = fs.readFileSync(path.join(here, '..', 'client.parts', 'style.js'), 'utf8')
+const appSource = fs.readFileSync(path.join(here, '..', 'client.parts', 'app.js'), 'utf8')
 
 const ReactStub = {
   Fragment: 'fragment',
@@ -3854,6 +3856,39 @@ if (typeof SqlPanel !== 'function') {
       /dbmcp-sql-text/.test(String((boxes[0] || { props: {} }).props.className)),
       String((boxes[0] || { props: {} }).props.className),
     )
+    /* The one control that runs a statement used to be the same size and weight
+       as the two fold switches beside it, so the row read as three peer buttons
+       and only one of them did anything. It is the page's primary action, so it
+       is drawn as one: bigger than the switches, and it says how to run without
+       clicking. */
+    const runButton = collect(plain, (node) => node.type === 'button' && texts(node).includes('sql.run'))[0]
+    check(
+      'sql page: the run button is the primary action, not a small one',
+      runButton && /dbmcp-btn/.test(String(runButton.props.className)) &&
+        /is-primary/.test(String(runButton.props.className)) &&
+        !/is-small/.test(String(runButton.props.className)),
+      String((runButton || { props: {} }).props.className),
+    )
+    check(
+      'sql page: the run button carries its own class',
+      runButton && /dbmcp-sql-run/.test(String(runButton.props.className)),
+      String((runButton || { props: {} }).props.className),
+    )
+    check(
+      'sql page: the run button says how to run without it',
+      collect(runButton, (node) => node.type === 'kbd').length === 1 &&
+        texts(runButton).includes('sql.runKey'),
+      texts(runButton).join('|'),
+    )
+    /* Ctrl+Enter in the box runs, so a reader who is typing never has to leave
+       the keyboard. The box owns no other key yet; Task 5 adds the completion
+       keys, and this check must keep passing after it does. */
+    check(
+      'sql page: Ctrl+Enter in the statement box runs the statement',
+      /\(event\) =>/.test(String((boxes[0] || { props: {} }).props.onKeyDown)) &&
+        /event\.ctrlKey \|\| event\.metaKey/.test(String((boxes[0] || { props: {} }).props.onKeyDown)) &&
+        /onRun\(\)/.test(String((boxes[0] || { props: {} }).props.onKeyDown)),
+    )
     /* Two sources, two boxes: the picker is the sources themselves, not a
        second naming scheme. */
     check(
@@ -3892,6 +3927,68 @@ if (typeof SqlPanel !== 'function') {
       'sql page: an empty registry explains what to do first',
       emptyLines.includes('sql.empty'),
       emptyLines.join('|'),
+    )
+  }
+  check(
+    'sql page: the run button is drawn bigger than the fold switches',
+    /\.dbmcp-btn\.dbmcp-sql-run \{/.test(styleSource) &&
+      /\.dbmcp-btn\.dbmcp-sql-run \{[^}]*font-size: 14px/.test(styleSource) &&
+      /\.dbmcp-btn\.dbmcp-sql-run \{[^}]*padding: 9px 18px/.test(styleSource),
+  )
+  /* Run is disabled until at least one source is ticked and stays disabled
+     while a statement is in flight. Checked by behaviour, because the class
+     check above says nothing about the disabled attribute. */
+  {
+    const runButtonOf = (props) => {
+      const tree = sqlPaint('run disabled', { t, sources: shards, ...props })
+      return tree ? collect(tree, (node) => node.type === 'button' && /dbmcp-sql-run/.test(String(node.props.className || '')))[0] : null
+    }
+    const none = runButtonOf({ ticked: [] })
+    const one = runButtonOf({ ticked: ['shard-a'] })
+    const busy = runButtonOf({ ticked: ['shard-a'], busy: true })
+    check(
+      'sql page: run is disabled with no ticked source',
+      Boolean(none) && none.props.disabled === true,
+      JSON.stringify(none && none.props.disabled),
+    )
+    check(
+      'sql page: run is enabled with a ticked source',
+      Boolean(one) && one.props.disabled === false,
+      JSON.stringify(one && one.props.disabled),
+    )
+    check(
+      'sql page: run is disabled while a statement is in flight',
+      Boolean(busy) && busy.props.disabled === true,
+      JSON.stringify(busy && busy.props.disabled),
+    )
+  }
+  /* `.dbmcp-btn.is-primary` is two classes and sets `font-weight: 500`; a
+     single-class `.dbmcp-sql-run` at 0,1,0 loses to it whatever the file order,
+     so the weight would silently never land. The selector has to carry both
+     classes to win the cascade. */
+  check(
+    'sql page: the run button keeps its weight over the primary button',
+    /\.dbmcp-btn\.dbmcp-sql-run \{[^}]*font-weight: 600/.test(styleSource) &&
+      !/(^|\s)\.dbmcp-sql-run\s*\{/.test(styleSource),
+  )
+  /* Ctrl+Enter by behaviour, not by source text: render the panel with an onRun
+     spy, take the textarea's handler and call it. A handler that fired on bare
+     Enter, or forgot preventDefault, would slip past the regex checks above and
+     not past this one. */
+  {
+    let runs = 0
+    let prevents = 0
+    const spyTree = sqlPaint('run key', { t, sources: shards, ticked: ['shard-a'], onRun: () => { runs += 1 } })
+    const keyBox = spyTree ? collect(spyTree, (node) => node.type === 'textarea')[0] : null
+    const press = keyBox && typeof keyBox.props.onKeyDown === 'function' ? keyBox.props.onKeyDown : null
+    const eventFor = (extra) => ({ key: 'Enter', preventDefault: () => { prevents += 1 }, ...extra })
+    if (press) press(eventFor({ ctrlKey: true }))
+    const afterChord = `${runs}/${prevents}`
+    if (press) press(eventFor({}))
+    check(
+      'sql page: Ctrl+Enter runs the statement and bare Enter does not',
+      afterChord === '1/1' && runs === 1 && prevents === 1,
+      `after chord ${afterChord}, after bare ${runs}/${prevents}`,
     )
   }
 
@@ -4042,6 +4139,17 @@ if (typeof SqlPanel !== 'function') {
     texts(busyTree).includes('sql.running') &&
       collect(busyTree, (node) => node.type === 'button' && node.props.disabled === true).length > 0,
   )
+  /* The key hint is a promise the box is disabled and so cannot keep. While a
+     run is in flight the button says it is running and stops advertising the
+     shortcut. */
+  {
+    const busyKeys = busyTree ? collect(busyTree, (node) => node.type === 'kbd').length : -1
+    check(
+      'sql page: the key hint goes away while a run is in flight',
+      busyKeys === 0,
+      String(busyKeys),
+    )
+  }
   check(
     'sql page: a run with nothing ticked is refused before it is sent',
     paintTexts('no source', { t, sources: shards, error: t('sql.noSource') }).includes('sql.noSource'),
@@ -4192,7 +4300,7 @@ if (typeof SqlPanel !== 'function') {
     check(
       'sql page: the card pair sits beside Run and the list pair beside the ticks',
       withCards.length === 1 &&
-        withCards[0].includes('sql.run') &&
+        withCards[0].some((labels) => labels.includes('sql.run')) &&
         withPicks.length === 1 &&
         withPicks[0].includes('sql.pickAll'),
       `${withCards.map((l) => l.join('+')).join(' | ')} / ${withPicks.map((l) => l.join('+')).join(' | ')}`,
@@ -5036,6 +5144,463 @@ if (typeof SqlPanel !== 'function') {
     check('sql page: a filter of blanks narrows nothing', blanks.shown === 4, JSON.stringify(blanks))
   }
 
+  /* The judgement a completion is made of, as pure functions: which word the
+     caret is in, which tables the statement names, and which of those the
+     on-disk catalog actually knows. The dropdown and the fetch come later —
+     these are the rules the rest of the feature stands on. */
+  const { sqlWordAt, sqlScope, sqlResolvable } = mod.__test
+
+  check(
+    'sql completion: the word is the prefix being typed',
+    JSON.stringify(sqlWordAt('select * from stock_mo', 22)) ===
+      JSON.stringify({ word: 'stock_mo', start: 14, end: 22, qualifier: '' }),
+    JSON.stringify(sqlWordAt('select * from stock_mo', 22)),
+  )
+  check(
+    'sql completion: a caret inside a word still replaces the whole word',
+    sqlWordAt('select sel from t', 10).word === 'sel' && sqlWordAt('select sel from t', 10).end === 10,
+    JSON.stringify(sqlWordAt('select sel from t', 10)),
+  )
+  /* The caret really is inside `sel` here (after the `s`): `word` is the
+     prefix before it, and `end` runs on past the caret to the end of the word.
+     Without the forward scan this would still read `end === 8` and accept the
+     completion over half a word. */
+  check(
+    'sql completion: a caret in the middle of a word reports the whole word as its end',
+    JSON.stringify(sqlWordAt('select sel from t', 8)) ===
+      JSON.stringify({ word: 's', start: 7, end: 10, qualifier: '' }),
+    JSON.stringify(sqlWordAt('select sel from t', 8)),
+  )
+  check(
+    'sql completion: an alias dot is reported as the qualifier',
+    JSON.stringify(sqlWordAt('from stock_move sm where sm.id', 30)) ===
+      JSON.stringify({ word: 'id', start: 28, end: 30, qualifier: 'sm' }),
+    JSON.stringify(sqlWordAt('from stock_move sm where sm.id', 30)),
+  )
+  check(
+    'sql completion: a dot with nothing after it is an empty word',
+    sqlWordAt('from stock_move sm where sm.', 28).word === '' &&
+      sqlWordAt('from stock_move sm where sm.', 28).start === 28 &&
+      sqlWordAt('from stock_move sm where sm.', 28).qualifier === 'sm',
+    JSON.stringify(sqlWordAt('from stock_move sm where sm.', 28)),
+  )
+  /* A table whose name is a reserved word is written `"order"` and its alias
+     `"o"`. Offering customer's columns on `"order".` would splice two tables
+     together, so the qualifier has to survive the quotes. */
+  check(
+    'sql completion: a quoted qualifier is that table',
+    JSON.stringify(sqlWordAt('select * from "order" o where "order".', 38)) ===
+      JSON.stringify({ word: '', start: 38, end: 38, qualifier: 'order' }) &&
+      JSON.stringify(sqlWordAt('select * from "order" o where "order".c', 39)) ===
+        JSON.stringify({ word: 'c', start: 38, end: 39, qualifier: 'order' }),
+    JSON.stringify(sqlWordAt('select * from "order" o where "order".', 38)) +
+      ' / ' +
+      JSON.stringify(sqlWordAt('select * from "order" o where "order".c', 39)),
+  )
+  check(
+    'sql completion: a quoted qualifier keeps the dot replacement range after it',
+    sqlWordAt('select * from "order" o where "order".', 38).start === 38 &&
+      sqlWordAt('select * from "order" o where "order".c', 39).start === 38,
+    JSON.stringify(sqlWordAt('select * from "order" o where "order".c', 39)),
+  )
+  check(
+    'sql completion: a quoted alias is read as one',
+    JSON.stringify(sqlScope('select * from "order" "o" join customer c on 1 = 1')) ===
+      JSON.stringify([
+        { name: 'order', alias: 'o' },
+        { name: 'customer', alias: 'c' },
+      ]),
+    JSON.stringify(sqlScope('select * from "order" "o" join customer c on 1 = 1')),
+  )
+
+  check(
+    'sql completion: from and join both open a table',
+    JSON.stringify(sqlScope('select * from a join b on a.id = b.id')) ===
+      JSON.stringify([
+        { name: 'a', alias: '' },
+        { name: 'b', alias: '' },
+      ]),
+    JSON.stringify(sqlScope('select * from a join b on a.id = b.id')),
+  )
+  check(
+    'sql completion: an alias is read, and a keyword is not one',
+    JSON.stringify(sqlScope('select * from stock_move sm join other o on 1 = 1')) ===
+      JSON.stringify([
+        { name: 'stock_move', alias: 'sm' },
+        { name: 'other', alias: 'o' },
+      ]),
+    JSON.stringify(sqlScope('select * from stock_move sm join other o on 1 = 1')),
+  )
+  check(
+    'sql completion: `from a join b` does not make join an alias',
+    sqlScope('from a join b').every((entry) => entry.alias === ''),
+    JSON.stringify(sqlScope('from a join b')),
+  )
+  /* A comment and a string are not a table. This is the one way a hand-rolled
+     scope scanner lies, and it lies silently: `select 'from customer'` would
+     offer customer's columns in a statement that never mentions it. */
+  check(
+    'sql completion: a table named in a comment or a string is not in scope',
+    sqlScope("select 'from customer' as x -- from orders\nfrom real_table").length === 1 &&
+      sqlScope("select 'from customer' as x -- from orders\nfrom real_table")[0].name === 'real_table',
+    JSON.stringify(sqlScope("select 'from customer' as x -- from orders\nfrom real_table")),
+  )
+  check(
+    'sql completion: a schema-qualified name keeps only the table',
+    sqlScope('select * from public.customer').length === 1 &&
+      sqlScope('select * from public.customer')[0].name === 'customer',
+    JSON.stringify(sqlScope('select * from public.customer')),
+  )
+
+  const scopeCatalog = {
+    sources: {
+      'shard-a': { tables: [{ name: 'stock_move', columns: { id: 'bigint' } }, { name: 'Customer', columns: {} }] },
+      'shard-b': { tables: [{ name: 'stock_move', columns: {} }] },
+    },
+  }
+  check(
+    'sql completion: a table in two sources names both',
+    JSON.stringify(sqlResolvable(sqlScope('from stock_move'), scopeCatalog)) ===
+      JSON.stringify([{ name: 'stock_move', alias: '', sources: ['shard-a', 'shard-b'] }]),
+    JSON.stringify(sqlResolvable(sqlScope('from stock_move'), scopeCatalog)),
+  )
+  /* `from stock_` is a half-typed word, not a table. Resolving it would fetch
+     columns for a table that does not exist, once per keystroke. */
+  check(
+    'sql completion: a half-typed name is not a table',
+    sqlResolvable(sqlScope('from stock_'), scopeCatalog).length === 0,
+    JSON.stringify(sqlResolvable(sqlScope('from stock_'), scopeCatalog)),
+  )
+  check(
+    'sql completion: matching a table name ignores case',
+    sqlResolvable(sqlScope('from customer'), scopeCatalog).length === 1,
+    JSON.stringify(sqlResolvable(sqlScope('from customer'), scopeCatalog)),
+  )
+  /* The catalog's own spelling is what the reader sees offered in `from
+     customer`, not the lower-case word they typed. */
+  check(
+    'sql completion: the resolved name keeps the catalog spelling',
+    sqlResolvable(sqlScope('from customer'), scopeCatalog)[0].name === 'Customer',
+    JSON.stringify(sqlResolvable(sqlScope('from customer'), scopeCatalog)),
+  )
+  /* A scope is whatever the caller hands over, so a hole in the array must be
+     skipped rather than throw out of a function whose contract is "safe for
+     any input". */
+  let nullEntrySafe = true
+  let nullEntryOut = null
+  try {
+    nullEntryOut = sqlResolvable([null], scopeCatalog)
+  } catch (error) {
+    nullEntrySafe = false
+  }
+  check(
+    'sql completion: a junk scope entry is skipped, not thrown on',
+    nullEntrySafe && Array.isArray(nullEntryOut) && nullEntryOut.length === 0,
+    nullEntrySafe ? JSON.stringify(nullEntryOut) : 'threw',
+  )
+  check(
+    'sql completion: no catalog resolves nothing',
+    sqlResolvable(sqlScope('from stock_move'), null).length === 0,
+    JSON.stringify(sqlResolvable(sqlScope('from stock_move'), null)),
+  )
+
+  /* What the dropdown offers: the word at the caret ranked against tables,
+     columns and keywords, and the tables whose columns are still missing named
+     as `needs` so the page — the only thing here allowed to fetch — knows what
+     to ask for. All of it pure, so every branch is checkable without a browser. */
+  const { sqlRank, sqlSuggest } = mod.__test
+
+  check('sql completion: a prefix outranks a substring', sqlRank('st', 'stock_move') === 0 && sqlRank('ock', 'stock_move') === 1)
+  check('sql completion: no hit is null', sqlRank('zzz', 'stock_move') === null)
+  check('sql completion: matching ignores case', sqlRank('ST', 'stock_move') === 0 && sqlRank('st', 'STOCK_MOVE') === 0)
+
+  const suggestCatalog = {
+    sources: {
+      'shard-a': { tables: [{ name: 'stock_move', columns: { id: 'bigint', sku: 'text' } }, { name: 'customer', columns: {} }] },
+      'shard-b': { tables: [{ name: 'stock_move', columns: {} }] },
+    },
+  }
+  /* A half-typed table name offers the table and nothing else, and asks for no
+     columns at all: the word is not a table yet. */
+  const typing = sqlSuggest({ text: 'select * from stock_', caret: 20, catalog: suggestCatalog, columns: {} })
+  check(
+    'sql completion: a half-typed name offers the table',
+    typing.items.length === 1 && typing.items[0].kind === 'table' && typing.items[0].name === 'stock_move',
+    JSON.stringify(typing.items),
+  )
+  check(
+    'sql completion: a half-typed name asks for no columns',
+    typing.needs.length === 0,
+    JSON.stringify(typing.needs),
+  )
+  check(
+    'sql completion: a table says which sources hold it',
+    typing.items[0].detail === 'shard-a, shard-b',
+    typing.items[0].detail,
+  )
+  /* The column case the whole feature exists for. `sm.` narrows to one table, and
+     the answer replaces only what follows the dot. */
+  const dotted = sqlSuggest({
+    text: 'select * from stock_move sm where sm.',
+    caret: 37,
+    catalog: suggestCatalog,
+    columns: {},
+  })
+  check(
+    'sql completion: an alias dot offers that table\u2019s columns',
+    dotted.items.length === 2 && dotted.items.every((item) => item.kind === 'column'),
+    JSON.stringify(dotted.items.map((item) => item.name)),
+  )
+  check(
+    'sql completion: a column after a dot inserts without the alias',
+    dotted.items.every((item) => item.insert === item.name && item.start === 37 && item.end === 37),
+    JSON.stringify(dotted.items.map((item) => item.insert)),
+  )
+  check(
+    'sql completion: a column carries its type',
+    dotted.items.some((item) => item.name === 'id' && item.detail === 'bigint'),
+    JSON.stringify(dotted.items.map((item) => `${item.name}:${item.detail}`)),
+  )
+  const bare = sqlSuggest({ text: 'select * from stock_move where ', caret: 31, catalog: suggestCatalog, columns: {} })
+  check(
+    'sql completion: a bare column of an unaliased table is written as its own name',
+    bare.items.some((item) => item.kind === 'column' && item.name === 'id' && item.insert === 'id'),
+    JSON.stringify(bare.items.map((item) => item.insert)),
+  )
+  /* An aliased table in scope writes its columns as `alias.name`. The caret is
+     the fixture's own length rather than a number repeated beside it: a caret
+     written as a literal drifts silently the moment the fixture is edited, and
+     a check that compares the literal back to the string proves nothing. */
+  const aliasedText = 'select * from stock_move sm where '
+  const aliased = sqlSuggest({
+    text: aliasedText,
+    caret: aliasedText.length,
+    catalog: suggestCatalog,
+    columns: {},
+  })
+  check(
+    'sql completion: a bare column of an aliased table is qualified by the alias',
+    aliased.items.some((item) => item.kind === 'column' && item.name === 'id' && item.insert === 'sm.id'),
+    JSON.stringify(aliased.items.map((item) => item.insert)),
+  )
+  check(
+    'sql completion: after a table, keywords come too',
+    bare.items.some((item) => item.kind === 'keyword'),
+    JSON.stringify(bare.items.map((item) => item.kind)),
+  )
+  check(
+    'sql completion: after a table, no table names are offered',
+    !bare.items.some((item) => item.kind === 'table'),
+    JSON.stringify(bare.items.map((item) => item.kind)),
+  )
+  /* A table whose columns are on disk needs no request; one whose columns are
+     nowhere is requested exactly once, and says so while it waits. */
+  const cold = sqlSuggest({ text: 'select * from customer where ', caret: 29, catalog: suggestCatalog, columns: {} })
+  check(
+    'sql completion: a table with no columns is asked for',
+    cold.needs.length === 1 && cold.needs[0].source === 'shard-a' && cold.needs[0].table === 'customer',
+    JSON.stringify(cold.needs),
+  )
+  const waiting = sqlSuggest({
+    text: 'select * from customer where ',
+    caret: 29,
+    catalog: suggestCatalog,
+    columns: { 'shard-a\u0000customer': { loading: true } },
+  })
+  check(
+    'sql completion: a table being read is not asked for twice',
+    waiting.needs.length === 0,
+    JSON.stringify(waiting.needs),
+  )
+  check(
+    'sql completion: a table being read says it is being read',
+    waiting.notes.length === 1 && waiting.notes[0].kind === 'loading' && waiting.notes[0].table === 'customer',
+    JSON.stringify(waiting.notes),
+  )
+  const broken = sqlSuggest({
+    text: 'select * from customer where ',
+    caret: 29,
+    catalog: suggestCatalog,
+    columns: { 'shard-a\u0000customer': { error: 'connection refused' } },
+  })
+  check(
+    'sql completion: a failed read is a note, not silence',
+    broken.notes.length === 1 && broken.notes[0].kind === 'error' && broken.notes[0].source === 'shard-a',
+    JSON.stringify(broken.notes),
+  )
+  check('sql completion: a failed read is not retried on its own', broken.needs.length === 0, JSON.stringify(broken.needs))
+  /* The server's sentence is carried out with the note, because the note's own
+     wording names a table and the reason is what the reader acts on: "no such
+     table" and "permission denied" are the same empty column list. */
+  check(
+    'sql completion: a failed read carries the reason the server gave',
+    broken.notes[0].detail === 'connection refused',
+    JSON.stringify(broken.notes),
+  )
+  /* Nothing typed, nothing in scope: the reader gets the vocabulary. */
+  const empty = sqlSuggest({ text: '', caret: 0, catalog: suggestCatalog, columns: {} })
+  check('sql completion: an empty box stays shut', empty.open === false, JSON.stringify(empty.items))
+  const forced = sqlSuggest({ text: '', caret: 0, catalog: suggestCatalog, columns: {}, forced: true })
+  check(
+    'sql completion: Ctrl+Space opens it on an empty box',
+    forced.open === true && forced.items.some((item) => item.kind === 'keyword') && forced.items.some((item) => item.kind === 'table'),
+    JSON.stringify(forced.items.map((item) => item.kind)),
+  )
+  check(
+    'sql completion: an open list after a table is never negative or over the cap',
+    (() => {
+      const open = sqlSuggest({ text: 'select * from stock_move where i', caret: 32, catalog: suggestCatalog, columns: {}, forced: true })
+      return open.items.length >= 1 && open.items.length <= 12
+    })(),
+  )
+  /* `<= 12` is satisfied by a cap of four, and by a fixture that matches
+     nothing at all. A catalogue wide enough to overflow says the cap is exactly
+     twelve — the number the list can draw without scrolling past the box. */
+  {
+    const wide = { sources: { 'shard-a': { tables: [] } } }
+    for (let at = 1; at <= 40; at += 1) wide.sources['shard-a'].tables.push({ name: `t${String(at).padStart(2, '0')}`, columns: {} })
+    const crowded = sqlSuggest({ text: 'select * from t', caret: 14, catalog: wide, columns: {}, forced: true })
+    check(
+      'sql completion: forty matches come back as exactly twelve',
+      crowded.items.length === 12 && crowded.items.every((item) => /^t\d\d$/.test(item.name)),
+      `${crowded.items.length}: ${crowded.items.map((item) => item.name).join(',')}`,
+    )
+  }
+  /* The keyword list is exercised where it is used — `where` typed as `wh`
+     below, `select` at the start of a box — instead of counting its entries. A
+     count of a fixture constant is satisfied by construction and can never fail
+     for a behaviour change. */
+  /* A dot asks for a column, so a dot whose table the catalog has never heard of
+     must ask for nothing at all. Falling through to the table list would offer
+     `stock_move` after `x.` and insert `x.stock_move` where a column belongs.
+     An empty scope is not rare: a cold catalog, a CTE alias and a
+     schema-qualified alias all produce one. */
+  const unresolvedText = 'select * from nothing_here x where x.'
+  const unresolved = sqlSuggest({
+    text: unresolvedText,
+    caret: unresolvedText.length,
+    catalog: suggestCatalog,
+    columns: {},
+  })
+  check(
+    'sql completion: a dot on an unknown table offers nothing',
+    unresolved.items.length === 0 && unresolved.open === false,
+    JSON.stringify({ items: unresolved.items.map((item) => item.kind + ':' + item.name), open: unresolved.open }),
+  )
+  /* The same rule while a table IS in scope: a mistyped or foreign alias after
+     a dot must still offer nothing, instead of falling through to the whole
+     scope's columns (`x.` is not `stock_move`). */
+  {
+    const wrongAliasText = 'select * from stock_move where x.'
+    const wrongAlias = sqlSuggest({
+      text: wrongAliasText,
+      caret: wrongAliasText.length,
+      catalog: suggestCatalog,
+      columns: {},
+    })
+    check(
+      'sql completion: a dot on an alias that names no table in scope offers nothing',
+      wrongAlias.items.length === 0,
+      JSON.stringify(wrongAlias.items.map((item) => item.kind + ':' + item.name)),
+    )
+  }
+  /* Columns the catalog already holds on disk keep working when a refresh of
+     the same table failed: the failure is worth no red line while the list is
+     there, and the columns remain offered. */
+  {
+    const diskWinsText = 'select * from stock_move sm where sm.'
+    const diskWins = sqlSuggest({
+      text: diskWinsText,
+      caret: diskWinsText.length,
+      catalog: suggestCatalog,
+      columns: { 'shard-a\u0000stock_move': { error: 'boom' } },
+    })
+    check(
+      'sql completion: a failed refresh keeps the columns the catalog already held',
+      diskWins.items.some((item) => item.kind === 'column' && item.name === 'id') &&
+        !diskWins.notes.some((note) => note.kind === 'error'),
+      JSON.stringify({ items: diskWins.items.map((item) => item.name), notes: diskWins.notes }),
+    )
+  }
+  /* ...but silence is only right when the catalogue was read. A source whose
+     catalogue was never read explains why the alias resolves to nothing, and
+     that is a different answer from "you typed the wrong alias": the reader can
+     act on the first (tick the source, retry the read) and not on the second. */
+  const coldDot = sqlSuggest({
+    text: unresolvedText,
+    caret: 37,
+    catalog: { sources: { 'shard-a': { tables: [], missing: true, truncated: false } } },
+    columns: {},
+  })
+  check(
+    'sql completion: a dot on an unknown table names a cold catalogue',
+    coldDot.items.length === 0 && coldDot.notes.some((note) => note.kind === 'cold' && note.source === 'shard-a'),
+    JSON.stringify(coldDot.notes),
+  )
+  check(
+    'sql completion: a cold catalogue after a dot still opens the list',
+    coldDot.open === true,
+    String(coldDot.open),
+  )
+  /* The same note on the other branch: with no qualifier there is no table to
+     read, so the only thing that can explain a list built from nothing is a
+     source whose catalogue was never read. Dropping that line left every check
+     green, because the unresolved-qualifier case above exercises the other
+     branch of the same `if`. */
+  const coldTables = sqlSuggest({
+    text: 'select * from ',
+    caret: 14,
+    catalog: { sources: { 'shard-a': { tables: [], missing: true, truncated: false } } },
+    columns: {},
+  })
+  check(
+    'sql completion: a cold catalogue with no qualifier is named too',
+    coldTables.notes.some((note) => note.kind === 'cold' && note.source === 'shard-a'),
+    JSON.stringify(coldTables.notes),
+  )
+  /* `<= 12` alone passes even when nothing matches, so matching needs content
+     assertions: a needle that hits one column, and a word that cannot match. */
+  const matching = sqlSuggest({ text: 'select * from stock_move where i', caret: 32, catalog: suggestCatalog, columns: {} })
+  check(
+    'sql completion: the needle picks the column it matches',
+    matching.items.some((item) => item.kind === 'column' && item.name === 'id'),
+    JSON.stringify(matching.items.map((item) => item.kind + ':' + item.name)),
+  )
+  check(
+    'sql completion: a word that does not match is not offered',
+    !matching.items.some((item) => item.name === 'desc'),
+    JSON.stringify(matching.items.map((item) => item.name)),
+  )
+  /* The two checks above are not enough on their own: with `sqlRank` forced to
+     return 0 for everything, `id` still sorts first (rank 0, column kind) and
+     `desc` still falls outside the cap, so both would pass on a rank that never
+     rejects anything. `sku` is the discriminator — the needle `i` is not in it,
+     so a working rank drops it, and a broken one keeps it. */
+  check(
+    'sql completion: a column the needle misses is dropped, not merely outranked',
+    !matching.items.some((item) => item.kind === 'column' && item.name === 'sku'),
+    JSON.stringify(matching.items.map((item) => item.kind + ':' + item.name)),
+  )
+  /* The keyword branch on its own: `wh` matches `where` by prefix and nothing
+     else, and a table name is not a thing that follows a table. */
+  const keywordText = 'select * from stock_move wh'
+  const keywordHit = sqlSuggest({
+    text: keywordText,
+    caret: keywordText.length,
+    catalog: suggestCatalog,
+    columns: {},
+  })
+  check(
+    'sql completion: a typed word offers the keyword it starts',
+    keywordHit.items.some((item) => item.kind === 'keyword' && item.name === 'where'),
+    JSON.stringify(keywordHit.items.map((item) => item.kind + ':' + item.name)),
+  )
+  check(
+    'sql completion: a typed word after a table offers no table names',
+    !keywordHit.items.some((item) => item.kind === 'table'),
+    JSON.stringify(keywordHit.items.map((item) => item.kind + ':' + item.name)),
+  )
+
   const sortTree = render('sql page sorted', () =>
     SqlPanel({
       t,
@@ -5539,7 +6104,941 @@ if (typeof SqlPanel !== 'function') {
     namedSource.shown === 1 && namedSource.order[0] === 1,
     JSON.stringify(namedSource),
   )
+
+  const { SqlSuggest } = mod.__test
+  check(
+    'sql page: the completion component is exported for testing',
+    typeof SqlSuggest === 'function',
+    typeof SqlSuggest,
+  )
+  const suggestItems = [
+    { kind: 'column', name: 'id', detail: 'bigint', insert: 'sm.id', start: 30, end: 30 },
+    { kind: 'column', name: 'sku', detail: 'text', insert: 'sm.sku', start: 30, end: 30 },
+  ]
+  const openTree = sqlPaint('suggest open', {
+    t,
+    sources: shards,
+    statement: 'select * from stock_move sm where sm.',
+    suggestOpen: true,
+    suggestItems,
+    suggestIndex: 1,
+  })
+  check(
+    'sql page: an open completion draws every candidate',
+    openTree && texts(openTree).includes('id') && texts(openTree).includes('sku'),
+    openTree ? texts(openTree).join('|') : 'no tree',
+  )
+  check(
+    'sql page: a candidate shows its type',
+    openTree && texts(openTree).includes('bigint'),
+    openTree ? texts(openTree).join('|') : 'no tree',
+  )
+  /* Judged on `aria-selected` rather than the `is-active` class: the class is
+     what draws it, but the attribute is what a screen reader reads, and a
+     restyle should not be able to break this check. */
+  check(
+    'sql page: the highlighted candidate is the one marked',
+    openTree &&
+      collect(openTree, (node) => node.props.role === 'option').filter((node) => node.props['aria-selected'] === true).length === 1 &&
+      (collect(openTree, (node) => node.props.role === 'option')[1] || { props: {} }).props['aria-selected'] === true,
+    openTree
+      ? JSON.stringify(collect(openTree, (node) => node.props.role === 'option').map((node) => node.props['aria-selected']))
+      : 'no tree',
+  )
+  check(
+    'sql page: the completion is a listbox for a screen reader',
+    openTree && collect(openTree, (node) => node.props.role === 'listbox').length === 1 &&
+      collect(openTree, (node) => node.props.role === 'option').length === 2,
+  )
+  const shutTree = sqlPaint('suggest shut', { t, sources: shards, suggestOpen: false, suggestItems })
+  check(
+    'sql page: a shut completion draws nothing',
+    shutTree &&
+      !texts(shutTree).includes('bigint') &&
+      collect(shutTree, (node) => /dbmcp-sql-suggest/.test(String(node.props.className || ''))).length === 0,
+    shutTree ? texts(shutTree).join('|') : 'no tree',
+  )
+  /* The three states a candidate list can be missing from. Each is a line of its
+     own, and none of them is an empty list: an empty list reads as "there is
+     nothing here", which is the one thing these are not. */
+  const loadingTree = sqlPaint('suggest loading', {
+    t,
+    sources: shards,
+    statement: 'select * from customer where ',
+    suggestOpen: true,
+    suggestItems: [],
+    suggestNotes: [{ kind: 'loading', source: 'shard-a', table: 'customer' }],
+  })
+  check(
+    'sql page: a table being read says so in the list',
+    loadingTree && texts(loadingTree).includes('sql.suggestLoading'),
+    loadingTree ? texts(loadingTree).join('|') : 'no tree',
+  )
+  const errorTree = sqlPaint('suggest error', {
+    t,
+    sources: shards,
+    statement: 'select * from customer where ',
+    suggestOpen: true,
+    suggestItems: [],
+    suggestNotes: [{ kind: 'error', source: 'shard-a', table: 'customer' }],
+  })
+  check(
+    'sql page: a failed read says so, with a retry',
+    errorTree && texts(errorTree).includes('sql.suggestError') &&
+      collect(errorTree, (node) => node.type === 'button' && texts(node).includes('sql.suggestRetry')).length === 1,
+    errorTree ? texts(errorTree).join('|') : 'no tree',
+  )
+  check(
+    'sql page: a status line is not a candidate',
+    errorTree && collect(errorTree, (node) => node.props.role === 'option').length === 0,
+    errorTree ? String(collect(errorTree, (node) => node.props.role === 'option').length) : 'no tree',
+  )
+  /* The server's own sentence, when it sent one. "no such table" and
+     "permission denied" are the same blank column list and completely different
+     next steps, and the note's sentence names only the table — so the detail is
+     the part the reader acts on. It is printed as its own span, and a note
+     without one must not leave an empty span behind. */
+  const whyTree = sqlPaint('suggest error why', {
+    t,
+    sources: shards,
+    statement: 'select * from customer where ',
+    suggestOpen: true,
+    suggestItems: [],
+    suggestNotes: [{ kind: 'error', source: 'shard-a', table: 'customer', detail: 'permission denied for table customer' }],
+  })
+  check(
+    'sql page: a failed read prints the reason the server gave',
+    whyTree && texts(whyTree).includes('permission denied for table customer'),
+    whyTree ? texts(whyTree).join('|') : 'no tree',
+  )
+  check(
+    'sql page: a note with no reason leaves no empty span',
+    errorTree && collect(errorTree, (node) => /dbmcp-sql-suggest-why/.test(String(node.props.className || ''))).length === 0,
+    errorTree ? String(collect(errorTree, (node) => /dbmcp-sql-suggest-why/.test(String(node.props.className || ''))).length) : 'no tree',
+  )
+  check(
+    'sql page: one reason is one span, not one per word',
+    whyTree && collect(whyTree, (node) => /dbmcp-sql-suggest-why/.test(String(node.props.className || ''))).length === 1,
+    whyTree ? String(collect(whyTree, (node) => /dbmcp-sql-suggest-why/.test(String(node.props.className || ''))).length) : 'no tree',
+  )
+  const coldTree = sqlPaint('suggest cold', {
+    t,
+    sources: shards,
+    statement: 'sel',
+    suggestOpen: true,
+    suggestItems: [{ kind: 'keyword', name: 'select', detail: '', insert: 'select', start: 0, end: 3 }],
+    suggestNotes: [{ kind: 'cold', source: 'shard-b', table: '' }],
+  })
+  check(
+    'sql page: a source with no cached table names says so',
+    coldTree && texts(coldTree).includes('sql.suggestCold'),
+    coldTree ? texts(coldTree).join('|') : 'no tree',
+  )
+  /* A cold source is the one note whose advice ("open the data sources page
+     once") can be acted on inside the box, so the note carries a retry — and it
+     retries that source, not the whole catalog. */
+  {
+    const asked = []
+    const retryTree = sqlPaint('suggest cold retry', {
+      t,
+      sources: shards,
+      statement: 'sel',
+      suggestOpen: true,
+      suggestItems: [{ kind: 'keyword', name: 'select', detail: '', insert: 'select', start: 0, end: 3 }],
+      suggestNotes: [{ kind: 'cold', source: 'shard-b', table: '' }],
+      onRetrySource: (source) => asked.push(String(source)),
+    })
+    const retry = retryTree
+      ? collect(retryTree, (node) => node.type === 'button' && texts(node).includes('sql.suggestRetry'))[0]
+      : null
+    check('sql page: a cold source offers a retry', Boolean(retry), retryTree ? texts(retryTree).join('|') : 'no tree')
+    if (retry) {
+      retry.props.onMouseDown({ preventDefault: () => {} })
+      check('sql page: the cold retry names its own source', asked.join(',') === 'shard-b', asked.join(','))
+    }
+    check(
+      'sql page: a cold note is not a candidate either',
+      retryTree && collect(retryTree, (node) => node.props.role === 'option').length === 1,
+    )
+  }
+  /* The one tree that holds a candidate and a note at once: the note must not
+     be an option, or the arrows would step onto a line that cannot be taken. */
+  check(
+    'sql page: a note beside candidates is still not an option',
+    coldTree && collect(coldTree, (node) => node.props.role === 'option').length === 1,
+    coldTree ? String(collect(coldTree, (node) => node.props.role === 'option').length) : 'no tree',
+  )
+  /* The keys. Written as a structural check on the handler the panel installs,
+     because the stub React never fires an event: the panel must decide all six
+     before it hands anything to the page. */
+  const keyed = sqlPaint('suggest keys', { t, sources: shards, suggestOpen: true, suggestItems })
+  const boxed = collect(keyed, (node) => node.type === 'textarea')[0] || { props: {} }
+  const keySource = String(boxed.props.onKeyDown)
+  /* Escape by behaviour: with candidates on screen the panel takes the key and
+     dismisses, rather than only mentioning `onDismiss()` somewhere in its
+     source. */
+  {
+    let dismissed = 0
+    let prevents = 0
+    const escTree = sqlPaint('suggest escape', {
+      t,
+      sources: shards,
+      statement: 'select * from stock_move sm where sm.',
+      suggestOpen: true,
+      suggestItems,
+      suggestIndex: 1,
+      onDismiss: () => { dismissed += 1 },
+    })
+    const escBox = escTree ? collect(escTree, (node) => node.type === 'textarea')[0] : null
+    const escPress = escBox && typeof escBox.props.onKeyDown === 'function' ? escBox.props.onKeyDown : null
+    if (escPress) escPress({ key: 'Escape', preventDefault: () => { prevents += 1 } })
+    check(
+      'sql page: Escape closes the completion',
+      dismissed === 1 && prevents === 1,
+      `dismissed ${dismissed}, prevents ${prevents}`,
+    )
+  }
+  /* The keys by behaviour. A source match cannot hold a branch here: `onAccept(`
+     occurs on two branches of another handler and `ctrlKey` on two of this one,
+     so a dead branch beside a live one reads as covered. Each key below is
+     pressed at the handler and judged by what it did. */
+  {
+    /* Two candidates, one press each off a separately drawn tree: the stub's
+       setter never repaints, so pressing twice on one tree would read the same
+       index both times and call a wrap a wrap when it was a step. Down from the
+       last goes to the first, up from the first goes to the last. */
+    const arrowStep = (from, key) => {
+      let stepped = null
+      let prevents = 0
+      const tree = sqlPaint('suggest arrows ' + from + key, {
+        t,
+        sources: shards,
+        statement: 'select * from stock_move sm where sm.',
+        suggestOpen: true,
+        suggestItems,
+        suggestIndex: from,
+        onSuggestIndex: (at) => { stepped = at },
+      })
+      const box = tree ? collect(tree, (node) => node.type === 'textarea')[0] : null
+      const down = box && typeof box.props.onKeyDown === 'function' ? box.props.onKeyDown : null
+      if (down) down({ key, preventDefault: () => { prevents += 1 } })
+      return { stepped, prevents }
+    }
+    const down = arrowStep(1, 'ArrowDown')
+    const up = arrowStep(0, 'ArrowUp')
+    check(
+      'sql page: the arrows move the highlight and wrap at both ends',
+      down.stepped === 0 && down.prevents === 1 && up.stepped === 1 && up.prevents === 1,
+      JSON.stringify({ down, up }),
+    )
+  }
+  {
+    /* Enter and Tab both take the highlighted candidate — and take *that* one,
+       not whatever the handler happened to name. `onAccept` with no argument is
+       how a completion inserts the wrong row. */
+    const taken = []
+    for (const key of ['Enter', 'Tab']) {
+      let accepted = null
+      let prevents = 0
+      const tree = sqlPaint('suggest accept ' + key, {
+        t,
+        sources: shards,
+        statement: 'select * from stock_move sm where sm.',
+        suggestOpen: true,
+        suggestItems,
+        suggestIndex: 1,
+        onAccept: (item) => { accepted = item },
+      })
+      const box = tree ? collect(tree, (node) => node.type === 'textarea')[0] : null
+      const keyPress = box && typeof box.props.onKeyDown === 'function' ? box.props.onKeyDown : null
+      if (keyPress) keyPress({ key, preventDefault: () => { prevents += 1 } })
+      taken.push({ key, name: accepted && accepted.name, prevents })
+    }
+    check(
+      'sql page: Enter and Tab accept the highlighted candidate',
+      taken.length === 2 &&
+        taken.every((entry) => entry.name === 'sku' && entry.prevents === 1),
+      JSON.stringify(taken),
+    )
+  }
+  /* A Chinese reader typing pinyin gets `isComposing` on every candidate Enter.
+     Taking that key would insert a table name into the middle of a word — so the
+     handler must take nothing at all, and not even prevent the default that
+     commits the candidate. */
+  {
+    let accepted = 0
+    let stepped = 0
+    let dismissed = 0
+    let prevents = 0
+    const imeTree = sqlPaint('suggest ime', {
+      t,
+      sources: shards,
+      statement: 'select * from stock_move sm where sm.',
+      suggestOpen: true,
+      suggestItems,
+      suggestIndex: 1,
+      onAccept: () => { accepted += 1 },
+      onSuggestIndex: () => { stepped += 1 },
+      onDismiss: () => { dismissed += 1 },
+    })
+    const imeBox = imeTree ? collect(imeTree, (node) => node.type === 'textarea')[0] : null
+    const imePress = imeBox && typeof imeBox.props.onKeyDown === 'function' ? imeBox.props.onKeyDown : null
+    if (imePress) {
+      for (const key of ['Enter', 'Tab', 'ArrowDown', 'ArrowUp', 'Escape'])
+        imePress({ key, isComposing: true, preventDefault: () => { prevents += 1 } })
+    }
+    check(
+      'sql page: an IME composition keeps every key',
+      accepted === 0 && stepped === 0 && dismissed === 0 && prevents === 0,
+      `accepted ${accepted}, stepped ${stepped}, dismissed ${dismissed}, prevents ${prevents}`,
+    )
+  }
+  /* Ctrl+Enter by behaviour: the chord runs the statement even with the list
+     open, and Enter does not also accept the highlighted candidate. A source
+     match would also pass on a handler that moved the chord below the
+     `!suggestOpen` guard. */
+  {
+    let runs = 0
+    let accepted = 0
+    let prevents = 0
+    const chordTree = sqlPaint('suggest run key', {
+      t,
+      sources: shards,
+      ticked: ['shard-a'],
+      statement: 'select * from stock_move sm where sm.',
+      suggestOpen: true,
+      suggestItems,
+      suggestIndex: 1,
+      onRun: () => { runs += 1 },
+      onAccept: () => { accepted += 1 },
+    })
+    const chordBox = chordTree ? collect(chordTree, (node) => node.type === 'textarea')[0] : null
+    const chordPress = chordBox && typeof chordBox.props.onKeyDown === 'function' ? chordBox.props.onKeyDown : null
+    if (chordPress) chordPress({ key: 'Enter', ctrlKey: true, preventDefault: () => { prevents += 1 } })
+    check(
+      'sql page: Ctrl+Enter runs even while the list is open',
+      runs === 1 && accepted === 0 && prevents === 1,
+      `runs ${runs}, accepted ${accepted}, prevents ${prevents}`,
+    )
+  }
+  /* `onCaret` is the one new prop whose misuse silently breaks the next task:
+     the box must report where the caret is, and still pass the text through. */
+  {
+    let caret = null
+    let typed = null
+    const caretTree = sqlPaint('suggest caret', {
+      t,
+      sources: shards,
+      statement: 'select ',
+      suggestOpen: false,
+      onCaret: (at) => { caret = at },
+      onChange: (value) => { typed = value },
+    })
+    const caretBox = caretTree ? collect(caretTree, (node) => node.type === 'textarea')[0] : null
+    if (caretBox && typeof caretBox.props.onChange === 'function')
+      caretBox.props.onChange({ target: { value: 'x', selectionStart: 2 } })
+    check(
+      'sql page: typing reports the caret position',
+      caret === 2 && typed === 'x',
+      `caret ${String(caret)}, typed ${String(typed)}`,
+    )
+  }
+  {
+    let forced = 0
+    let prevents = 0
+    let dismissed = 0
+    const forceTree = sqlPaint('suggest force', {
+      t,
+      sources: shards,
+      statement: 'select ',
+      suggestOpen: false,
+      onForce: () => { forced += 1 },
+      onDismiss: () => { dismissed += 1 },
+    })
+    const forceBox = forceTree ? collect(forceTree, (node) => node.type === 'textarea')[0] : null
+    const forcePress = forceBox && typeof forceBox.props.onKeyDown === 'function' ? forceBox.props.onKeyDown : null
+    /* The list is shut here, so the chord is the only thing that can open it —
+       which is exactly the state a handler that put the chord below the
+       `!suggestOpen` guard would fail in. */
+    if (forcePress) {
+      forcePress({ key: ' ', ctrlKey: true, preventDefault: () => { prevents += 1 } })
+      forcePress({ key: ' ', preventDefault: () => {} })
+    }
+    check(
+      'sql page: Ctrl+Space opens the list, and a bare space does not',
+      forced === 1 && prevents === 1 && dismissed === 0,
+      `forced ${forced}, prevents ${prevents}`,
+    )
+  }
+  /* A list can be open with only notes in it — a loading or failed read has no
+     candidate to accept. With no candidates the arrows, Enter and Tab must not
+     be taken from the multi-line box, while Escape still dismisses. Pressing the
+     keys is the whole check: an earlier version of this also grepped the
+     handler's source for the guard, which proved only that the words were still
+     there, and was removed once this one covered it. */
+  {
+    let dismissed = 0
+    let accepted = 0
+    let stepped = 0
+    let prevents = 0
+    const emptyTree = sqlPaint('suggest empty keys', {
+      t,
+      sources: shards,
+      suggestOpen: true,
+      suggestItems: [],
+      suggestNotes: [{ kind: 'loading', source: 'shard-a', table: 'customer' }],
+      onDismiss: () => { dismissed += 1 },
+      onAccept: () => { accepted += 1 },
+      onSuggestIndex: () => { stepped += 1 },
+    })
+    const emptyBox = emptyTree ? collect(emptyTree, (node) => node.type === 'textarea')[0] : null
+    const emptyPress = emptyBox && typeof emptyBox.props.onKeyDown === 'function' ? emptyBox.props.onKeyDown : null
+    const emptyKey = (key) => ({ key, preventDefault: () => { prevents += 1 } })
+    if (emptyPress) {
+      emptyPress(emptyKey('ArrowDown'))
+      emptyPress(emptyKey('ArrowUp'))
+      emptyPress(emptyKey('Enter'))
+      emptyPress(emptyKey('Tab'))
+    }
+    const beforeEscape = { accepted, stepped, prevents }
+    if (emptyPress) emptyPress(emptyKey('Escape'))
+    check(
+      'sql page: with no candidates the arrows, Enter and Tab do nothing, Escape still closes',
+      beforeEscape.accepted === 0 &&
+        beforeEscape.stepped === 0 &&
+        beforeEscape.prevents === 0 &&
+        dismissed === 1 &&
+        prevents === 1,
+      `${JSON.stringify(beforeEscape)} / dismissed ${dismissed}, prevents ${prevents}`,
+    )
+  }
 }
+
+/* The page owns every effect; the panel owns none. These are structural: the
+   stub React never runs an effect, so what can be checked here is that the
+   wiring exists and is pointed at the right routes. The behaviour it drives is
+   already pinned by the pure-function checks above. */
+check(
+  'sql page: the page asks the host for the ticked sources’ table names',
+  /apiGet\(sqlCatalogPath\(wanted\)\)/.test(appSource) && /sqlCatalogFailed\(current, wanted\)/.test(appSource),
+  '',
+)
+check(
+  'sql page: a column is read through the existing schema route',
+  /apiGet\(sqlColumnPath\(source, table\)\)/.test(appSource),
+  '',
+)
+check(
+  'sql page: the page decides the completion, the panel only draws it',
+  /sqlSuggest\(\{/.test(appSource) && /suggestItems: /.test(appSource),
+  '',
+)
+/* Accepting is a splice, and the splice is the one place the range could come
+   from the wrong place: it must be taken from the suggestion, and it must be
+   clamped to the box. A suggestion computed against a shorter statement than
+   the box now holds would otherwise splice past its end and throw away text. */
+check(
+  'sql page: accepting a completion replaces the range the suggestion gave',
+  /Math\.min\(sqlStatement\.length, Number\(item\.start\)/.test(appSource) &&
+    /Math\.min\(sqlStatement\.length, Number\(item\.end\)/.test(appSource) &&
+    /sqlStatement\.slice\(0, start\)/.test(appSource) &&
+    /sqlStatement\.slice\(end\)/.test(appSource) &&
+    /item\.insert/.test(appSource),
+  '',
+)
+/* A body of `client.parts/app.js` cut out by its own header, so a check can ask
+ * what one function does rather than whether a string occurs somewhere in a
+ * 12,700-line file. `remember('sqlStatement'` occurs twice and
+ * `setSqlSuggestDismissed(false)` four times; matching the whole file would call
+ * a dead branch beside a live one covered.
+ *
+ * The body ends at its matching brace, counted rather than guessed from
+ * indentation: `onCaret` and `onChange` are sibling properties of one object and
+ * both close at the same indent, so an indent rule would cut the first short. */
+/* These lines are matched only at the start of a line, which is what makes a
+ * commented-out copy fail: `// sqlApplyCaret(...)` does not begin with the code.
+ * That alone was not enough. A `/* ... *\/` block comment leaves the line's own
+ * text intact and merely wraps it, and an `if (false) { ... }` leaves the line
+ * exactly as written, so both restored the caret bug with this file still green
+ * — seven lines, every one of them the bug this branch exists to fix. Hence
+ * `codeOnly`: every line is reduced to its code before a pattern is tried
+ * against it, and a line whose code is empty satisfies nothing.
+ *
+ * It is a scanner, not a regular expression, because the prose in the parts is
+ * full of apostrophes: `page's` would open a string for anything that tracks
+ * quotes without knowing where comments end. Reading a line at a time, and
+ * carrying only one bit — "am I inside a block comment" — across lines, is
+ * enough here and cannot swallow the file. */
+const atLineStart = (pattern) => new RegExp(`(^|\\n)[ \\t]*${pattern}`)
+const codeOnly = (source) => {
+  const out = []
+  let block = false
+  for (const raw of String(source).split('\n')) {
+    let line = raw
+    if (block) {
+      const close = line.indexOf('*/')
+      if (close < 0) {
+        out.push('')
+        continue
+      }
+      line = ' '.repeat(close + 2) + line.slice(close + 2)
+      block = false
+    }
+    let kept = ''
+    let at = 0
+    while (at < line.length) {
+      const ch = line[at]
+      if (ch === '"' || ch === "'" || ch === '`') {
+        let to = at + 1
+        while (to < line.length) {
+          if (line[to] === '\\') {
+            to += 2
+            continue
+          }
+          if (line[to] === ch) {
+            to += 1
+            break
+          }
+          to += 1
+        }
+        kept += line.slice(at, to)
+        at = to
+        continue
+      }
+      if (ch === '/' && line[at + 1] === '/') break
+      if (ch === '/' && line[at + 1] === '*') {
+        const close = line.indexOf('*/', at + 2)
+        if (close < 0) {
+          block = true
+          break
+        }
+        at = close + 2
+        continue
+      }
+      kept += ch
+      at += 1
+    }
+    out.push(kept)
+  }
+  /* A block guarded by a constant false is as dead as a comment, and `if
+     (false) {` on its own line leaves every line inside it starting with the
+     code — so the start-of-line rule alone let the whole caret fix be switched
+     off without a single check moving. Only the plainly constant guards count;
+     this is not a flow analysis and must not grow into one. */
+  const DEAD_GUARD = /^(if|while)\s*\(\s*(false|0)\s*\)/
+  for (let i = 0; i < out.length; i += 1) {
+    const line = out[i]
+    if (!DEAD_GUARD.test(line)) continue
+    let depth = 0
+    let j = i
+    let opened = false
+    for (; j < out.length; j += 1) {
+      for (const ch of out[j]) {
+        if (ch === '{') {
+          depth += 1
+          opened = true
+        } else if (ch === '}') depth -= 1
+      }
+      if (opened && depth <= 0) break
+    }
+    if (!opened) {
+      /* A guard with no braces dies at the end of its own line. */
+      j = i
+    }
+    for (let k = i; k <= j; k += 1) out[k] = ''
+  }
+  return out.join('\n')
+}
+/* The two together: a pattern that must be code, not prose, not a comment, and
+ * not inside a block guarded by a constant false. */
+const hasCode = (source, pattern) => atLineStart(pattern).test(codeOnly(source))
+const sqlBody = (header) => {
+  const at = appSource.indexOf(header)
+  if (at < 0) return ''
+  const open = appSource.indexOf('{', at + header.length - 1)
+  if (open < 0) return ''
+  let depth = 0
+  let quote = ''
+  for (let i = open; i < appSource.length; i += 1) {
+    const ch = appSource[i]
+    if (quote) {
+      if (ch === '\\') i += 1
+      else if (ch === quote) quote = ''
+      continue
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      quote = ch
+      continue
+    }
+    /* A comment may hold an unbalanced brace — these two functions both carry
+       prose above a line of code. */
+    if (ch === '/' && appSource[i + 1] === '/') {
+      const stop = appSource.indexOf('\n', i)
+      i = stop < 0 ? appSource.length : stop
+      continue
+    }
+    if (ch === '/' && appSource[i + 1] === '*') {
+      const stop = appSource.indexOf('*/', i + 2)
+      i = stop < 0 ? appSource.length : stop + 1
+      continue
+    }
+    if (ch === '{') depth += 1
+    else if (ch === '}') {
+      depth -= 1
+      if (depth === 0) return appSource.slice(open, i + 1)
+    }
+  }
+  return ''
+}
+check(
+  'sql page: accepting a completion keeps the box and the caret in step',
+  hasCode(sqlBody('const acceptSqlSuggestion = (item) => {'), 'setSqlCaret\\(start \\+ insert\\.length\\)') &&
+    hasCode(sqlBody('const acceptSqlSuggestion = (item) => {'), "remember\\('sqlStatement'"),
+  '',
+)
+/* The accept has to park the offset it wants, not only compute it. `setSqlCaret`
+ * feeds the suggestion state; the box is moved from a parked offset after the
+ * render that carries the new text. Dropping that line leaves everything
+ * compiling and every other check green, while the caret stays where it was and
+ * the next word typed lands inside the accepted one — which is exactly the bug
+ * this branch exists to fix, so it gets its own assertion instead of riding on
+ * the one above. */
+check(
+  'sql page: an accepted completion parks the offset the box will take',
+  hasCode(
+    sqlBody('const acceptSqlSuggestion = (item) => {'),
+    'sqlPendingCaret\\.current = start \\+ insert\\.length',
+  ),
+  sqlBody('const acceptSqlSuggestion = (item) => {').slice(0, 400),
+)
+/* The effect that consumes the parked offset, sliced from its own dep list so a
+ * second `React.useEffect(() => {` earlier in the file cannot be mistaken for it.
+ * Both halves live here and neither was checked: the call that applies the
+ * offset, and the line that consumes it. A parked offset that is applied and
+ * never cleared is reapplied by every later render the statement takes part in,
+ * which drags the caret back to where the last accepted word ended. */
+{
+  const effectAt = appSource.indexOf('}, [sqlStatement])')
+  const effectOpen = effectAt < 0 ? -1 : appSource.lastIndexOf('React.useEffect(', effectAt)
+  const applyBody =
+    effectAt < 0 || effectOpen < 0 ? '' : appSource.slice(effectOpen, effectAt + '}, [sqlStatement])'.length)
+  check(
+    'sql page: applying the parked offset consumes it',
+    hasCode(applyBody, 'sqlPendingCaret\\.current = null'),
+    applyBody.slice(0, 300),
+  )
+}
+/* The offset is only ever used if something reads it. Both halves of that path
+ * are asserted by name, because a parked offset nobody applies is dead weight
+ * that reads like a fix. */
+{
+  /* Both lines are matched at the start of a line: `ref: props.sqlBoxRef` also
+     occurs in the prose above the textarea, and commenting either line out is how
+     the caret bug gets reintroduced — a copy prefixed with `//` no longer begins
+     with the code, so it cannot satisfy these. `/* *\/` and `if (false)` keep the
+     line's own text intact, which is why the match is taken against `codeOnly`. */
+  const boxRefInTextarea = hasCode(appSource, 'ref: props\\.sqlBoxRef')
+  check(
+    'sql page: the textarea takes the ref it is handed',
+    boxRefInTextarea,
+    boxRefInTextarea ? '' : 'the textarea draws without a ref, so nothing can move its caret',
+  )
+  const applyInEffect = hasCode(appSource, 'if \\(!sqlApplyCaret\\(sqlBoxRef\\.current, pending\\)\\) return')
+  check(
+    'sql page: the parked offset is applied after the render that carries the text',
+    applyInEffect,
+    'nothing reads the parked offset, so accepting a completion leaves the caret where it was',
+  )
+}
+/* Two switches clear the dismissal, and they clear it for different reasons: a
+ * keystroke means the reader is asking again, and a caret move means they went
+ * back to a place they meant to complete. Losing either leaves the list shut
+ * after the one gesture that should reopen it. */
+{
+  const caretBody = sqlBody('onCaret: (caret) => {')
+  const changeBody = sqlBody('onChange: (text) => {')
+  check(
+    'sql page: an edit un-dismisses the list',
+    hasCode(changeBody, 'setSqlSuggestDismissed\\(false\\)'),
+    changeBody.slice(0, 200),
+  )
+  check(
+    'sql page: a caret move un-dismisses the list, and ends the Ctrl+Space override',
+    hasCode(caretBody, 'setSqlSuggestDismissed\\(false\\)') &&
+      hasCode(caretBody, 'setSqlSuggestForced\\(false\\)'),
+    caretBody.slice(0, 200),
+  )
+  /* A parked offset outlives the accept only until the reader does something of
+     their own. Without these two clears the offset survives the next keystroke
+     and is applied by a later render, moving the caret back to where the last
+     accepted word ended — the same class of bug as the one the park fixes, only
+     intermittent, which is why neither line may go unchecked. */
+  check(
+    'sql page: typing clears the offset an accept parked',
+    hasCode(changeBody, 'sqlPendingCaret\\.current = null'),
+    changeBody.slice(0, 200),
+  )
+  check(
+    'sql page: a caret move clears the offset an accept parked',
+    hasCode(caretBody, 'sqlPendingCaret\\.current = null'),
+    caretBody.slice(0, 200),
+  )
+}
+
+/* Accepting a completion has to move the caret in the box, not only in the
+ * suggestion state. Type `sel`, accept `select`, press space, and the next word
+ * lands in the middle of the word you just accepted unless the box itself was
+ * moved. The React stub has no textarea, so the rule is exercised as a function
+ * against a recorder that stands in for one — including the boxes it must refuse
+ * to touch. */
+{
+  const { sqlApplyCaret } = mod.__test
+  check('sql page: the caret rule is exported for the tests', typeof sqlApplyCaret === 'function', typeof sqlApplyCaret)
+  const recorder = () => {
+    const calls = []
+    return {
+      calls,
+      focus() {
+        calls.push('focus')
+      },
+      setSelectionRange(start, end) {
+        calls.push(`range:${start}:${end}`)
+      },
+    }
+  }
+  const box = recorder()
+  const applied = typeof sqlApplyCaret === 'function' ? sqlApplyCaret(box, 7) : false
+  check(
+    'sql page: an accepted completion moves the box caret and focuses it',
+    applied === true && box.calls.join(',') === 'focus,range:7:7',
+    box.calls.join(','),
+  )
+  /* Nothing pending is the ordinary state during typing, and a box that has not
+     painted yet is the ordinary state on the first render. Neither may throw, and
+     neither may be reported as applied —the caller drops its pending offset only
+     when it was used, so a false answer here keeps it for the next render. */
+  const quiet = recorder()
+  check(
+    'sql page: no pending caret means no move',
+    sqlApplyCaret(quiet, null) === false && sqlApplyCaret(quiet, undefined) === false && quiet.calls.length === 0,
+    quiet.calls.join(','),
+  )
+  check('sql page: no box means no move and no throw', sqlApplyCaret(null, 4) === false, 'threw or lied')
+  /* A box that only focuses (no selection API at all) must not be reported as
+     having taken the caret, or the pending offset is dropped and the next render
+     never tries again. */
+  const focusOnly = { calls: [], focus() { this.calls.push('focus') } }
+  check(
+    'sql page: a box without a selection API is not reported as moved',
+    sqlApplyCaret(focusOnly, 4) === false && focusOnly.calls.join(',') === 'focus',
+    focusOnly.calls.join(','),
+  )
+  /* The offset comes from a string index, and a negative or non-numeric one would
+     throw inside setSelectionRange on a real textarea. Clamped, not trusted. */
+  const clamped = recorder()
+  sqlApplyCaret(clamped, -3)
+  const odd = recorder()
+  sqlApplyCaret(odd, Number.NaN)
+  check(
+    'sql page: a nonsense offset is clamped instead of thrown',
+    clamped.calls.join(',') === 'focus,range:0:0' && odd.calls.join(',') === 'focus,range:0:0',
+    `${clamped.calls.join(',')} | ${odd.calls.join(',')}`,
+  )
+}
+
+// One cache-map rule decides whether a source is asked again, and getting it
+// wrong is invisible until the reader hits a source whose cache read failed:
+// "has an entry" is not "has an answer". A `missing` entry means the read said
+// it had nothing cached — the honest answer, and the one a retry has to be able
+// to leave behind.
+{
+  const { sqlCatalogWanted, sqlNeedsUnique } = mod.__test
+  check(
+    'sql page: the catalog rules are exported',
+    typeof sqlCatalogWanted === 'function' && typeof sqlNeedsUnique === 'function',
+  )
+  check(
+    'sql page: a source never read is wanted',
+    sqlCatalogWanted(['one'], {}).join(',') === 'one',
+  )
+  check(
+    'sql page: a source that answered is not asked again',
+    sqlCatalogWanted(['one'], { one: { tables: [{ name: 'stock_move' }], truncated: false } }).length === 0,
+    JSON.stringify(sqlCatalogWanted(['one'], { one: { tables: [{ name: 'stock_move' }], truncated: false } })),
+  )
+  check(
+    'sql page: a source whose cache read failed is asked again',
+    sqlCatalogWanted(['one'], { one: { tables: [], truncated: false, missing: true } }).join(',') === 'one',
+  )
+  check(
+    'sql page: a source that answered nothing still counts as answered when the flag is absent',
+    sqlCatalogWanted(['one'], { one: { tables: [] } }).length === 0,
+    JSON.stringify(sqlCatalogWanted(['one'], { one: { tables: [] } })),
+  )
+  check(
+    'sql page: one table under two aliases is one column read',
+    sqlNeedsUnique([
+      { source: 'one', table: 'stock_move' },
+      { source: 'one', table: 'stock_move' },
+      { source: 'one', table: 'ledger' },
+    ]).length === 2,
+    String(
+      sqlNeedsUnique([
+        { source: 'one', table: 'stock_move' },
+        { source: 'one', table: 'stock_move' },
+        { source: 'one', table: 'ledger' },
+      ]).length,
+    ),
+  )
+  check(
+    'sql page: the same table on two sources is two column reads',
+    sqlNeedsUnique([
+      { source: 'one', table: 'stock_move' },
+      { source: 'two', table: 'stock_move' },
+    ]).length === 2,
+  )
+}
+
+// The remembered tab has to actually open the SQL page, and the page's run is
+// gated on that tab value — so the wiring checks below would mean nothing
+// against a panel sitting on the source list. It cannot be checked by counting
+// a textarea: the body of every tab waits for the source list to load, and the
+// stub React never runs an effect, so the panel stays on its loading line. The
+// selected tab is the part that is drawn either way.
+{
+  const bag = new Map([['dsh-db-mcp:panel', JSON.stringify({ tab: 'sql' })]])
+  globalThis.localStorage = {
+    getItem: (key) => (bag.has(key) ? bag.get(key) : null),
+    setItem: (key, value) => bag.set(key, String(value)),
+    removeItem: (key) => bag.delete(key),
+  }
+  const wired = render('sql page wired', () =>
+    MainPanel({ t: (key) => key, useResource: undefined, useWorkspaces: undefined }),
+  )
+  check('sql page: the page still paints with the completion wired in', wired !== null, 'threw')
+  const chosen = wired
+    ? collect(wired, (node) => node.type === 'button' && node.props.role === 'tab' && node.props['aria-selected'] === true)
+    : []
+  check(
+    'sql page: the remembered SQL tab is the one that opens',
+    chosen.length === 1 && texts(chosen[0]).join('') === 'tab.sql',
+    chosen.map((node) => texts(node).join('')).join('|'),
+  )
+  delete globalThis.localStorage
+}
+
+// The two retries are the panel's, not the presentational page's: the page is
+// handed a function for each, so a failed column read and a cold catalog can be
+// asked for again without the page knowing where the data lives.
+check(
+  'sql page: both retries are wired from the page to the panel',
+  /onRetryColumns: retrySqlColumns/.test(appSource) && /onRetrySource: retrySqlCatalog/.test(appSource),
+  '',
+)
+
+/* A describe that fails answers 200 with `ok: false`, and `apiGet` only throws
+   on a bad status. Reading `columns` without the flag cached "this table has no
+   columns" — the one answer that draws no note and offers no retry. The rule is
+   pinned by behaviour, not by searching the source: `payload.ok === false`
+   appears at twenty other call sites, so a text check kept passing against a
+   file that had lost this one. */
+{
+  const { sqlColumnRead } = mod.__test
+  check('sql page: the describe rule is exported', typeof sqlColumnRead === 'function')
+  if (typeof sqlColumnRead === 'function') {
+    check('sql page: a failed describe is an error', Boolean(sqlColumnRead({ ok: false, error: { code: 'x' } }).error))
+    /* The reason has to survive the rule: "no such table" and "permission
+       denied" are the same blank column list and different things to do about
+       it, and the note can only say which if the rule keeps the envelope. */
+    check(
+      'sql page: a failed describe keeps what the server said',
+      (() => {
+        const sent = { code: 'table.missing', message: 'no such table' }
+        const read = sqlColumnRead({ ok: false, error: sent })
+        return read.error === sent
+      })(),
+      JSON.stringify(sqlColumnRead({ ok: false, error: { code: 'table.missing' } })),
+    )
+    check('sql page: a describe with no columns is an error', sqlColumnRead({ ok: true, columns: [] }).error === true)
+    check('sql page: a missing reply is an error', sqlColumnRead(null).error === true && sqlColumnRead(undefined).error === true)
+    const good = sqlColumnRead({ ok: true, columns: [{ name: 'id', type: 'bigint' }, { name: 'sku', type: 'varchar' }] })
+    check(
+      'sql page: a describe with columns maps name to type',
+      !good.error && good.columns.id === 'bigint' && good.columns.sku === 'varchar',
+      JSON.stringify(good),
+    )
+    check(
+      'sql page: a nameless column is dropped rather than stored under an empty key',
+      Object.keys(sqlColumnRead({ ok: true, columns: [{ name: '', type: 'x' }, { name: 'id', type: 'int' }] }).columns).join(',') === 'id',
+    )
+    /* The reply the route actually sends for a table it could not read has no
+       `columns` at all — the earlier code read that as an empty map and cached
+       it. */
+    check(
+      'sql page: a failed describe with no columns field is an error',
+      Boolean(sqlColumnRead({ ok: false, datasource: 'a', table: 't', error: { code: 'table.missing' } }).error),
+    )
+  }
+}
+/* The completion cache's four transitions and its two URLs. The pure rules live
+   in the app so a failed read, a stale column list and a repeated request can
+   be exercised without a browser — each of these checks failed on the mutant
+   that removed the rule. */
+{
+  const { sqlCatalogPath, sqlColumnPath, sqlColumnsOpening, sqlColumnError, sqlColumnLoaded, sqlCatalogFailed } = mod.__test
+  check(
+    'sql page: the catalog path encodes every id and joins them with commas',
+    sqlCatalogPath(['shard a', 'b&c']) === '/sql/catalog?datasources=shard%20a,b%26c',
+    sqlCatalogPath(['shard a', 'b&c']),
+  )
+  check(
+    'sql page: the column path encodes the source and the table',
+    sqlColumnPath('shard a', 't&1') === '/schema?datasource=shard%20a&table=t%261',
+    sqlColumnPath('shard a', 't&1'),
+  )
+  const held = { k: { columns: { id: 'bigint' } } }
+  check(
+    'sql page: opening a column read already held changes nothing',
+    sqlColumnsOpening(held, 'k') === held,
+    JSON.stringify(sqlColumnsOpening(held, 'k')),
+  )
+  check(
+    'sql page: opening a column read not held marks it loading',
+    sqlColumnsOpening({}, 'k').k.loading === true,
+    JSON.stringify(sqlColumnsOpening({}, 'k')),
+  )
+  const stale = { k: { columns: { id: 'bigint' } } }
+  const failed = sqlColumnError(stale, 'k', 'boom')
+  check(
+    'sql page: a failed column read drops the stale column list',
+    failed.k.error === 'boom' && !Object.prototype.hasOwnProperty.call(failed.k, 'columns'),
+    JSON.stringify(failed),
+  )
+  check(
+    'sql page: a successful column read stores the mapped columns',
+    sqlColumnLoaded({}, 'k', { id: 'bigint' }).k.columns.id === 'bigint',
+    JSON.stringify(sqlColumnLoaded({}, 'k', { id: 'bigint' })),
+  )
+  const failedCatalog = sqlCatalogFailed({ sources: {} }, ['one', 'two'])
+  check(
+    'sql page: a catalog read that threw marks every wanted source missing',
+    failedCatalog.sources.one.missing === true &&
+      failedCatalog.sources.one.tables.length === 0 &&
+      failedCatalog.sources.two.missing === true,
+    JSON.stringify(failedCatalog),
+  )
+  const keptCatalog = sqlCatalogFailed({ sources: { one: { tables: [{ name: 't' }] } } }, ['one'])
+  check(
+    'sql page: a catalog read that threw keeps what was already cached',
+    keptCatalog.sources.one.tables.length === 1,
+    JSON.stringify(keptCatalog),
+  )
+}
+check(
+  'sql page: retrying the catalog asks the source again',
+  /setSqlCatalogRetry\(\(count\) => count \+ 1\)/.test(appSource) && /sqlCatalogRetry\]/.test(appSource),
+  '',
+)
 
 // the component's own header still took a min-height plus a bottom margin when
 // it rendered empty — about thirty pixels of nothing above the list.

@@ -287,6 +287,30 @@
         padding: 3px 9px;
         border-radius: 7px;
       }
+      /* The statement's run control is the page's primary action, so it is drawn
+         at the size of an action rather than of a toolbar switch. The key hint
+         rides inside it: a reader who never clicks it still learns Ctrl+Enter.
+         Two classes, because .dbmcp-btn.is-primary also carries two and sets
+         font-weight 500: a lone .dbmcp-sql-run at 0,1,0 would lose the
+         cascade whatever its position. */
+      .dbmcp-btn.dbmcp-sql-run {
+        font-size: 14px;
+        padding: 9px 18px;
+        border-radius: 9px;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .dbmcp-kbd {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 11px;
+        font-weight: 400;
+        padding: 1px 6px;
+        border-radius: 5px;
+        border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+        opacity: 0.75;
+      }
       .dbmcp-btn.is-plain {
         border-color: transparent;
         background: transparent;
@@ -2695,6 +2719,65 @@
         tab-size: 2;
         white-space: pre-wrap;
         overflow: auto;
+      }
+      /* The completion hangs under the box rather than floating at the caret:
+         measuring the caret needs a hidden mirror element, and a list pinned to
+         the box is read the same way and never lands off-screen. */
+      .dbmcp-sql-box {
+        position: relative;
+      }
+      .dbmcp-sql-suggest {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 100%;
+        z-index: 30;
+        margin-top: 4px;
+        max-height: 220px;
+        overflow: auto;
+        padding: 4px;
+        border: 1px solid var(--dsw-alias-border-l2);
+        border-radius: 8px;
+        background: var(--dsw-alias-bg-layer-2);
+        box-shadow: 0 8px 24px color-mix(in srgb, #000 22%, transparent);
+      }
+      .dbmcp-sql-suggest-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .dbmcp-sql-suggest-item {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 3px 8px;
+        border-radius: 6px;
+        font-size: 12.5px;
+        cursor: pointer;
+      }
+      .dbmcp-sql-suggest-item.is-active {
+        background: color-mix(in srgb, var(--dsw-alias-brand-primary) 14%, transparent);
+      }
+      .dbmcp-sql-suggest-name {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+      .dbmcp-sql-suggest-note {
+        margin: 4px 8px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      /* The reason a column read failed, when the server gave one. Muted and
+         truncated, because it is the detail beside the sentence and not a second
+         sentence: the note names the table, this says why. */
+      .dbmcp-sql-suggest-why {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        opacity: 0.75;
+        font-size: 11.5px;
       }
       /* The SQL page draws two kinds of table — the merged answer and, when no
          merge could be built, one per source — and they are the same table seen

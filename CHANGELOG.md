@@ -21,7 +21,33 @@ report of each version in more detail.
 
 ## [Unreleased]
 
+### Added
+- **The SQL page completes the statement as it is typed.** Table names come out
+  of the catalogue the panel has already cached, so drawing the list costs no
+  connection; a column list is the one thing that must be read, and the read
+  starts the moment a table in scope has its whole name in the box, then is kept
+  for the session. The SQL keywords fill in around them. `↑`/`↓` move,
+  `Enter`/`Tab` accept, `Esc` closes, `Ctrl+Space` opens a list that nothing
+  else would have. The list is drawn under the box rather than at the caret, so
+  it never covers the line being typed, and one table held by two sources is one
+  row naming both — the same shape the merged table's provenance column has.
+  A table whose columns cannot be read says so and offers a retry naming its
+  source in the note; a source with nothing cached says that and points at the
+  place that fills the cache — that source's **Structure** view; a source with
+  more tables than the list covers says how far it got. None of the three is an
+  empty list, which would read as "there is nothing to complete" — a different
+  and wrong answer. (`client.parts/app.js`, `client.parts/dict.js`,
+  `dev/render.test.mjs`.)
+
 ### Changed
+- **The SQL page's run control is its primary action.** It had been drawn at the
+  size of the small switches beside it, which put the one thing the page exists to
+  do level with two things that only arrange the output. It now reads at
+  14px/600 with a full action's padding, keeps the filled brand treatment it
+  already had, and carries its shortcut inline as a `kbd` — `Ctrl+Enter` runs
+  without leaving the keyboard (`Cmd+Enter` on macOS) — with the same wording in
+  its title. (`client.parts/app.js`, `client.parts/style.js`,
+  `client.parts/dict.js`, `docs/guide.md`, `docs/guide.zh.md`.)
 - **The CI workflows run on node24 actions.** `actions/checkout@v4`,
   `actions/setup-node@v4` and `actions/setup-python@v5` all target the node20
   runtime, which GitHub now deprecates on the hosted runners — every ci and

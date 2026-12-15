@@ -717,6 +717,15 @@ window.__ModuleLoader__.load({
         'sql.maxRows': 'Rows per source',
         'sql.maxRowsHint': 'Each source is cut at this many rows; it is not a cap on the merged table.',
         'sql.run': 'Run on the ticked sources',
+        'sql.runKey': 'Ctrl+Enter',
+        'sql.runKeyHint': 'Run with Ctrl+Enter',
+        'sql.suggestLabel': 'Completions',
+        'sql.suggestLoading': 'reading the columns of {table}…',
+        'sql.suggestError': '{source} could not read the columns of {table}',
+        'sql.suggestErrorShort': 'the columns of this table could not be read',
+        'sql.suggestRetry': 'retry',
+        'sql.suggestCold': '{source} has no table names cached yet — open its Structure view once',
+        'sql.suggestTruncated': '{source} has too many tables; completion covers the first 2000',
         'sql.running': 'running…',
         'sql.confirmNoTx': 'I know these sources share no transaction',
         'sql.confirmNoTxHint': 'A statement that changes data is applied to each ticked source on its own. If one fails the rest keep their change, and no merged table can repair that half-applied state.',
@@ -1608,6 +1617,15 @@ window.__ModuleLoader__.load({
         'sql.maxRows': '每源行数',
         'sql.maxRowsHint': '每个源最多取这么多行；这不是合并表的行数上限。',
         'sql.run': '在勾选的数据源上执行',
+        'sql.runKey': 'Ctrl+Enter',
+        'sql.runKeyHint': '按 Ctrl+Enter 直接执行',
+        'sql.suggestLabel': '补全',
+        'sql.suggestLoading': '正在读 {table} 的列…',
+        'sql.suggestError': '{source} 没能读出 {table} 的列',
+        'sql.suggestErrorShort': '没能读出这张表的列',
+        'sql.suggestRetry': '重试',
+        'sql.suggestCold': '{source} 还没有表名缓存，先去它的「结构」页打开一次',
+        'sql.suggestTruncated': '{source} 的表太多，补全只覆盖前 2000 张',
         'sql.running': '执行中…',
         'sql.confirmNoTx': '我知道这些数据源之间没有事务',
         'sql.confirmNoTxHint': '改数据的语句会在每个勾选的数据源上分别生效。一个失败，其余的照样保留改动，合并表也修不回这种半完成状态。',
@@ -2169,6 +2187,30 @@ window.__ModuleLoader__.load({
         font-size: 12px;
         padding: 3px 9px;
         border-radius: 7px;
+      }
+      /* The statement's run control is the page's primary action, so it is drawn
+         at the size of an action rather than of a toolbar switch. The key hint
+         rides inside it: a reader who never clicks it still learns Ctrl+Enter.
+         Two classes, because .dbmcp-btn.is-primary also carries two and sets
+         font-weight 500: a lone .dbmcp-sql-run at 0,1,0 would lose the
+         cascade whatever its position. */
+      .dbmcp-btn.dbmcp-sql-run {
+        font-size: 14px;
+        padding: 9px 18px;
+        border-radius: 9px;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .dbmcp-kbd {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 11px;
+        font-weight: 400;
+        padding: 1px 6px;
+        border-radius: 5px;
+        border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+        opacity: 0.75;
       }
       .dbmcp-btn.is-plain {
         border-color: transparent;
@@ -4579,6 +4621,65 @@ window.__ModuleLoader__.load({
         white-space: pre-wrap;
         overflow: auto;
       }
+      /* The completion hangs under the box rather than floating at the caret:
+         measuring the caret needs a hidden mirror element, and a list pinned to
+         the box is read the same way and never lands off-screen. */
+      .dbmcp-sql-box {
+        position: relative;
+      }
+      .dbmcp-sql-suggest {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 100%;
+        z-index: 30;
+        margin-top: 4px;
+        max-height: 220px;
+        overflow: auto;
+        padding: 4px;
+        border: 1px solid var(--dsw-alias-border-l2);
+        border-radius: 8px;
+        background: var(--dsw-alias-bg-layer-2);
+        box-shadow: 0 8px 24px color-mix(in srgb, #000 22%, transparent);
+      }
+      .dbmcp-sql-suggest-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .dbmcp-sql-suggest-item {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 3px 8px;
+        border-radius: 6px;
+        font-size: 12.5px;
+        cursor: pointer;
+      }
+      .dbmcp-sql-suggest-item.is-active {
+        background: color-mix(in srgb, var(--dsw-alias-brand-primary) 14%, transparent);
+      }
+      .dbmcp-sql-suggest-name {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+      .dbmcp-sql-suggest-note {
+        margin: 4px 8px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      /* The reason a column read failed, when the server gave one. Muted and
+         truncated, because it is the detail beside the sentence and not a second
+         sentence: the note names the table, this says why. */
+      .dbmcp-sql-suggest-why {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        opacity: 0.75;
+        font-size: 11.5px;
+      }
       /* The SQL page draws two kinds of table — the merged answer and, when no
          merge could be built, one per source — and they are the same table seen
          twice: same columns, same rows, same job. One rule covers both so a
@@ -6462,6 +6563,554 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * The word the caret sits in, and what qualifies it.
+     *
+     * `word` is only the part before the caret: that is what is being typed and
+     * what a candidate is matched against. `end` runs on to the end of the word,
+     * because accepting a completion while the caret sits mid-word has to replace
+     * the whole word or the tail survives (`sel|ect` becomes `selectect`, not
+     * `select`). `qualifier` is the identifier before a dot, and the replacement
+     * range deliberately starts after that dot: replacing `sm.` with `sm.id`
+     * would turn it into `sm.sm.id`.
+     */
+    function sqlWordAt(text, caret) {
+      const source = String(text === null || text === undefined ? '' : text)
+      const at = Math.max(0, Math.min(source.length, Math.floor(Number(caret) || 0)))
+      const wordChar = /[A-Za-z0-9_$]/
+      let start = at
+      while (start > 0 && wordChar.test(source[start - 1])) start -= 1
+      let end = at
+      while (end < source.length && wordChar.test(source[end])) end += 1
+      let qualifier = ''
+      if (start > 0 && source[start - 1] === '.') {
+        let from = start - 1
+        while (from > 0 && wordChar.test(source[from - 1])) from -= 1
+        /* A quoted identifier keeps its spaces and reserved words: `"order".`
+           is the same qualifier as `order.`, and `"my table".` names a table no
+           bare word could spell. Scanning back to the opening quote keeps the
+           two spellings pointing at one table. */
+        if (from > 0 && source[from - 1] === '"') {
+          const open = source.lastIndexOf('"', from - 2)
+          if (open >= 0) from = open
+        }
+        qualifier = source.slice(from, start - 1).replace(/"/g, '')
+      }
+      return { word: source.slice(start, at), start, end, qualifier }
+    }
+
+    /**
+     * The statement with its comments and quoted runs blanked to spaces.
+     *
+     * A hand-rolled scanner has no parser to tell a table from a word inside a
+     * comment or a string, and it lies silently: `select 'from customer'` would
+     * offer customer's columns in a statement that never mentions it. Replacing
+     * every comment and quoted run with spaces keeps every offset the same while
+     * making its contents unmatchable.
+     */
+    function sqlBlankLiterals(text) {
+      const source = String(text || '')
+      let out = ''
+      let at = 0
+      while (at < source.length) {
+        const rest = source.slice(at)
+        if (rest.startsWith('--')) {
+          const line = source.indexOf('\n', at)
+          const stop = line < 0 ? source.length : line
+          out += ' '.repeat(stop - at)
+          at = stop
+          continue
+        }
+        if (rest.startsWith('/*')) {
+          const close = source.indexOf('*/', at + 2)
+          const stop = close < 0 ? source.length : close + 2
+          out += ' '.repeat(stop - at)
+          at = stop
+          continue
+        }
+        if (source[at] === "'") {
+          let stop = at + 1
+          while (stop < source.length && source[stop] !== "'") stop += 1
+          stop = Math.min(source.length, stop + 1)
+          out += ' '.repeat(stop - at)
+          at = stop
+          continue
+        }
+        out += source[at]
+        at += 1
+      }
+      return out
+    }
+
+    /* These words can follow a table name without naming it. */
+    const SQL_NOT_AN_ALIAS = new Set(
+      (
+        'where on group order having limit offset join inner left right full cross union set values using ' +
+        'and or not as by asc desc then else end when case from select insert update delete'
+      ).split(' '),
+    )
+    /* The same words as a negative lookahead inside the pattern. Filtering the
+       alias afterwards is too late: `from a join b` would match once as `a` plus
+       alias `join`, swallow the word that opens the next table, and never see
+       `b` at all. */
+    const SQL_ALIAS_STOP = '(?!' + Array.from(SQL_NOT_AN_ALIAS).join('|') + '\\b)'
+
+    /**
+     * Which tables the statement names, as written.
+     *
+     * Nothing here is checked against a catalog: `from stock_` is a half-typed
+     * word and must not become a table, and only `sqlResolvable` can tell the
+     * difference.
+     */
+    function sqlScope(text) {
+      const blanked = sqlBlankLiterals(text)
+      const pattern = new RegExp(
+        '\\b(from|join)\\s+([A-Za-z0-9_$."]+)(?:\\s+(?:as\\s+)?' + SQL_ALIAS_STOP + '(?:"([^"]+)"|([A-Za-z0-9_$]+)))?',
+        'gi',
+      )
+      const found = []
+      let match = pattern.exec(blanked)
+      while (match) {
+        const raw = String(match[2] || '').replace(/"/g, '')
+        const name = raw.includes('.') ? raw.slice(raw.lastIndexOf('.') + 1) : raw
+        const alias = String(match[3] || match[4] || '')
+        found.push({ name, alias: SQL_NOT_AN_ALIAS.has(alias.toLowerCase()) ? '' : alias })
+        match = pattern.exec(blanked)
+      }
+      return found
+    }
+
+    /**
+     * The scope narrowed to the tables the catalog actually knows.
+     *
+     * This is the gate that keeps a half-typed word from becoming a column
+     * request, so it runs before any fetch rather than inside one. Sources keep
+     * the order the catalog lists them in.
+     */
+    function sqlResolvable(scope, catalog) {
+      const sources = catalog && catalog.sources && typeof catalog.sources === 'object' ? catalog.sources : {}
+      const ids = Object.keys(sources)
+      if (!ids.length) return []
+      const out = []
+      for (const entry of Array.isArray(scope) ? scope : []) {
+        const wanted = String((entry && entry.name) || '').toLowerCase()
+        if (!wanted) continue
+        const holding = ids.filter((id) => {
+          const tables = sources[id] && Array.isArray(sources[id].tables) ? sources[id].tables : []
+          return tables.some((table) => String((table && table.name) || '').toLowerCase() === wanted)
+        })
+        if (!holding.length) continue
+        const spelled = (() => {
+          for (const id of holding) {
+            const tables = sources[id].tables || []
+            const hit = tables.find((table) => String((table && table.name) || '').toLowerCase() === wanted)
+            if (hit) return String(hit.name)
+          }
+          return entry.name
+        })()
+        /* Two aliases of one table (`from stock_move a join stock_move b`) are
+           two scope entries, not one: keying the merge by name alone would drop
+           the second alias and with it every column completion for `b.`. */
+        const alias = entry.alias || ''
+        const known = out.find((item) => item.name === spelled && item.alias === alias)
+        if (known) {
+          for (const id of holding) if (!known.sources.includes(id)) known.sources.push(id)
+          continue
+        }
+        out.push({ name: spelled, alias, sources: holding.slice() })
+      }
+      return out
+    }
+
+    /* The vocabulary a bare statement needs. Not every SQL word — a list nobody
+       reads is worse than none — but enough that `select`/`from`/`where` never
+       have to be spelled from memory. */
+    const SQL_KEYWORDS = [
+      'select', 'from', 'where', 'group by', 'order by', 'having', 'limit', 'offset',
+      'join', 'inner join', 'left join', 'right join', 'full join', 'cross join', 'on', 'using',
+      'as', 'and', 'or', 'not', 'null', 'is', 'in', 'like', 'between', 'distinct',
+      'count', 'sum', 'avg', 'min', 'max', 'coalesce', 'cast',
+      'union', 'union all', 'insert into', 'update', 'set', 'delete from', 'values',
+      'case', 'when', 'then', 'else', 'end', 'asc', 'desc',
+    ]
+
+    function sqlRank(needle, name) {
+      const wanted = String(needle || '').toLowerCase()
+      const haystack = String(name || '').toLowerCase()
+      if (!wanted) return 0
+      if (haystack.startsWith(wanted)) return 0
+      if (haystack.includes(wanted)) return 1
+      return null
+    }
+
+    /* Everything the dropdown shows, decided without touching the network.
+       Three questions, in this order: which table is the caret talking about,
+       what can be offered for it, and what is still missing before it can be.
+       The missing part comes back as `needs` so the page — the only thing here
+       allowed to fetch — knows exactly what to ask for, and nothing asks for a
+       table the catalogue has never heard of. */
+    const SQL_SUGGEST_CAP = 12
+    const SQL_KIND_ORDER = { column: 0, table: 1, keyword: 2 }
+    function sqlSuggest(input) {
+      const text = String((input && input.text) || '')
+      const caret = Math.max(0, Math.min(text.length, Number(input && input.caret) || 0))
+      const catalog = (input && input.catalog) || null
+      const columns = (input && input.columns) || {}
+      const at = sqlWordAt(text, caret)
+      const scope = sqlResolvable(sqlScope(text.slice(0, caret)), catalog)
+      const sourcesOf = catalog && catalog.sources && typeof catalog.sources === 'object' ? catalog.sources : {}
+      /* The table the caret is inside: the qualifier names it, and with no
+         qualifier every table in scope shares the list. */
+      const target = at.qualifier
+        ? scope.find(
+            (entry) =>
+              entry.alias.toLowerCase() === at.qualifier.toLowerCase() ||
+              entry.name.toLowerCase() === at.qualifier.toLowerCase(),
+          ) || null
+        : null
+      const tables = target ? [target] : at.qualifier ? [] : scope
+      const items = []
+      const notes = []
+      const needs = []
+      const seen = new Set()
+      const push = (item) => {
+        if (seen.has(item.kind + '\u0000' + item.name)) return
+        seen.add(item.kind + '\u0000' + item.name)
+        items.push(item)
+      }
+      if (tables.length) {
+        for (const table of tables) {
+          const perSource = []
+          for (const id of table.sources) {
+            const listed = sourcesOf[id] && Array.isArray(sourcesOf[id].tables) ? sourcesOf[id].tables : []
+            const fromDisk = listed.find((entry) => String((entry && entry.name) || '') === table.name)
+            const disk = fromDisk && fromDisk.columns && typeof fromDisk.columns === 'object' ? fromDisk.columns : null
+            const key = id + '\u0000' + table.name
+            const held = columns[key] || null
+            if (held && held.error) {
+              /* A failed refresh with usable columns on disk is not worth a red
+                 line: the columns are there, and the reader is mid-sentence. */
+              if (disk && Object.keys(disk).length) perSource.push({ id, columns: disk })
+              else
+                notes.push({
+                  kind: 'error',
+                  source: id,
+                  table: table.name,
+                  detail: typeof held.error === 'string' ? held.error : '',
+                })
+              continue
+            }
+            if (held && held.columns) {
+              perSource.push({ id, columns: held.columns })
+              continue
+            }
+            if (disk && Object.keys(disk).length) {
+              perSource.push({ id, columns: disk })
+              continue
+            }
+            if (held && held.loading) {
+              notes.push({ kind: 'loading', source: id, table: table.name })
+              continue
+            }
+            needs.push({ source: id, table: table.name })
+            notes.push({ kind: 'loading', source: id, table: table.name })
+          }
+          for (const entry of perSource) {
+            const held = entry.columns && typeof entry.columns === 'object' ? entry.columns : {}
+            for (const name of Object.keys(held)) {
+              const rank = sqlRank(at.word, name)
+              if (rank === null) continue
+              push({
+                kind: 'column',
+                name,
+                detail: String(held[name] || ''),
+                insert: at.qualifier ? name : table.alias ? table.alias + '.' + name : name,
+                start: at.start,
+                end: at.end,
+                rank,
+              })
+            }
+          }
+        }
+        /* After a dot only a column can follow: a qualified keyword is not a
+           statement, and offering one is how a list stops being believed. */
+        if (!at.qualifier) {
+          for (const word of SQL_KEYWORDS) {
+            const rank = sqlRank(at.word, word)
+            if (rank === null) continue
+            push({ kind: 'keyword', name: word, detail: '', insert: word, start: at.start, end: at.end, rank })
+          }
+        }
+      } else if (!at.qualifier) {
+        for (const id of Object.keys(sourcesOf)) {
+          const listed = Array.isArray(sourcesOf[id] && sourcesOf[id].tables) ? sourcesOf[id].tables : []
+          for (const entry of listed) {
+            const name = String((entry && entry.name) || '')
+            const rank = sqlRank(at.word, name)
+            if (rank === null) continue
+            push({ kind: 'table', name, detail: '', insert: name, start: at.start, end: at.end, rank })
+          }
+          if (sourcesOf[id] && sourcesOf[id].missing) notes.push({ kind: 'cold', source: id, table: '' })
+          if (sourcesOf[id] && sourcesOf[id].truncated) notes.push({ kind: 'truncated', source: id, table: '' })
+        }
+        for (const word of SQL_KEYWORDS) {
+          const rank = sqlRank(at.word, word)
+          if (rank === null) continue
+          push({ kind: 'keyword', name: word, detail: '', insert: word, start: at.start, end: at.end, rank })
+        }
+      } else {
+        /* A dot after a name nothing in scope answers. Offering nothing is the
+           right answer — a qualified keyword is not a statement, and a table
+           name after a dot is not a column — but silence reads as a broken
+           list when the reason is a source whose catalogue was never read. So
+           the cold and cut-short notes still come, and only they: a mistyped
+           alias on a warm catalogue stays quiet, because there the reader's
+           word is the thing to fix, not the cache. */
+        for (const id of Object.keys(sourcesOf)) {
+          if (sourcesOf[id] && sourcesOf[id].missing) notes.push({ kind: 'cold', source: id, table: '' })
+          if (sourcesOf[id] && sourcesOf[id].truncated) notes.push({ kind: 'truncated', source: id, table: '' })
+        }
+      }
+      /* A table in two sources is one row that names both, exactly like
+         the merged table's provenance column: the reader should not have to
+         guess which shard a column came from, and two identical rows is a list
+         that looks broken. `push` already collapsed the pair, so what is left
+         is naming the sources on each row. */
+      const folded = items
+      for (const item of folded) {
+        if (item.kind !== 'table') continue
+        const holding = Object.keys(sourcesOf).filter((id) => {
+          const listed = Array.isArray(sourcesOf[id] && sourcesOf[id].tables) ? sourcesOf[id].tables : []
+          return listed.some((entry) => String((entry && entry.name) || '') === item.name)
+        })
+        item.detail = holding.join(', ')
+      }
+      /* Rank first, then kind, then name. Without the kind step a bare
+         trailing space sorts alphabetically and fills all twelve rows with
+         and/as/asc — the columns the reader wanted never make the cut. */
+      folded.sort(
+        (one, other) =>
+          one.rank - other.rank ||
+          SQL_KIND_ORDER[one.kind] - SQL_KIND_ORDER[other.kind] ||
+          (one.name < other.name ? -1 : one.name > other.name ? 1 : 0),
+      )
+      const kept = folded.slice(0, SQL_SUGGEST_CAP).map(({ rank, ...rest }) => rest)
+      const word = at.word
+      const forced = input && input.forced === true
+      const triggered =
+        forced || word.length >= 1 || at.qualifier !== '' || (tables.length > 0 && /\s$/.test(text.slice(0, caret)))
+      const open = triggered && (kept.length > 0 || notes.length > 0)
+      return { open, items: kept, notes, needs, word, start: at.start, end: at.end }
+    }
+
+    /* Which ticked sources the page still owes a catalog read. An id with no
+       entry has never been asked for; an entry carrying `missing` was asked and
+       said it had nothing cached, so it is asked again only when something
+       drops the entry — a retry, or a new tick. Written as a function because
+       the effect's correctness rests on it: "has an entry" is not the same
+       question as "has an answer", and reading the first one for the second
+       left a failed source terminal until the page was reloaded. */
+    function sqlCatalogWanted(ids, sources) {
+      const list = Array.isArray(ids) ? ids : []
+      const held = sources && typeof sources === 'object' ? sources : {}
+      return list.filter((id) => {
+        const entry = held[id]
+        return !entry || entry.missing === true
+      })
+    }
+
+    /* Two aliases of one table ask for one column list. Deduplicating here
+       rather than in the effect keeps the rule next to the shape it is about —
+       `needs` is a list of `{source, table}` pairs, and two of them naming the
+       same table are one read. */
+    function sqlNeedsUnique(needs) {
+      const seen = new Set()
+      const kept = []
+      for (const need of Array.isArray(needs) ? needs : []) {
+        const key = String((need && need.source) || '') + '\u0000' + String((need && need.table) || '')
+        if (seen.has(key)) continue
+        seen.add(key)
+        kept.push(need)
+      }
+      return kept
+    }
+
+    /* What a describe reply is worth. The route answers 200 for a table it could
+       not read, with `ok: false`, and `apiGet` only throws on a bad status — so
+       a caller that reads `columns` without this rule caches "this table has no
+       columns", which is the one answer that draws no note, offers no retry and
+       stays wrong until the page is reloaded. A reply with no columns is a
+       failure too: every table has at least one.
+       The failure keeps whatever the server said, because the note has to be
+       able to say *why* — "no such table" and "permission denied" are the same
+       blank list and different things to do about it. */
+    function sqlColumnRead(payload) {
+      if (!payload || typeof payload !== 'object') return { error: true }
+      if (payload.ok === false) return { error: payload.error || true }
+      const columns = {}
+      for (const entry of Array.isArray(payload.columns) ? payload.columns : []) {
+        const name = String((entry && entry.name) || '')
+        if (name) columns[name] = String((entry && entry.type) || '')
+      }
+      if (!Object.keys(columns).length) return { error: true }
+      return { columns }
+    }
+
+    /* The two URLs the completion reads, built in one place so the paths can be
+       checked without a browser: a `&` or a space in a source id would make the
+       request name something else otherwise. */
+    function sqlCatalogPath(ids) {
+      const list = Array.isArray(ids) ? ids.filter(Boolean) : []
+      return '/sql/catalog?datasources=' + list.map(encodeURIComponent).join(',')
+    }
+
+    function sqlColumnPath(source, table) {
+      return '/schema?datasource=' + encodeURIComponent(String(source)) + '&table=' + encodeURIComponent(String(table))
+    }
+
+    /* The four transitions of the completion's cache. Each is a function so the
+       rules can be exercised without a browser: a read is opened at most once
+       per table, a failure replaces nothing but error (a stale column list kept
+       under it would outlive the failure that says the table unreadable), a
+       catch marks every still-missing source so the effect stops asking, and a
+       success is exactly the mapped columns. */
+    function sqlColumnsOpening(current, key) {
+      const held = current && typeof current === 'object' ? current : {}
+      return held[key] ? held : { ...held, [key]: { loading: true } }
+    }
+
+    function sqlColumnError(current, key, text) {
+      return { ...(current && typeof current === 'object' ? current : {}), [key]: { error: text } }
+    }
+
+    function sqlColumnLoaded(current, key, columns) {
+      return { ...(current && typeof current === 'object' ? current : {}), [key]: { columns } }
+    }
+
+    function sqlCatalogFailed(current, wanted) {
+      const next = { ...((current && current.sources) || {}) }
+      for (const id of Array.isArray(wanted) ? wanted : []) if (!next[id]) next[id] = { tables: [], truncated: false, missing: true }
+      return { sources: next }
+    }
+
+    /* Put the caret where an accepted completion ended, in the box itself.
+       `offset` is `null` when nothing is pending, and the box is whatever the
+       ref holds — `null` before the first paint. Both are ordinary states, so
+       both return quietly; anything else is applied and reported back so the
+       caller can drop its pending offset only once it was used. Feeding it a
+       stub recorder is how this gets tested without a DOM. */
+    function sqlApplyCaret(box, offset) {
+      if (offset === null || offset === undefined) return false
+      if (!box) return false
+      const at = Math.max(0, Number(offset) || 0)
+      if (typeof box.focus === 'function') box.focus()
+      if (typeof box.setSelectionRange === 'function') box.setSelectionRange(at, at)
+      return typeof box.setSelectionRange === 'function'
+    }
+
+    /* The candidate list. Presentational like its parent: which candidates
+       exist, and which one is highlighted, are both props. It draws three
+       kinds of row and only one of them can be chosen — a loading line, a
+       failed line with a retry, and a note about a source with nothing cached
+       are all things the reader needs to see and none of them is a thing to
+       accept, so they sit outside the option list and the arrows step over
+       them. */
+    function SqlSuggest(props) {
+      const t = props.t
+      const items = Array.isArray(props.items) ? props.items : []
+      const notes = Array.isArray(props.notes) ? props.notes : []
+      const index = Number(props.index) || 0
+      const onAccept = props.onAccept || ignoreSql
+      const onRetry = props.onRetry || ignoreSql
+      const onRetrySource = props.onRetrySource || ignoreSql
+      /* The click lands on the list, which takes the focus out of the box, which
+         closes the list — so the press is taken on `mousedown` and the default
+         (the focus change) is cancelled. */
+      const take = (item) => (event) => {
+        if (event && event.preventDefault) event.preventDefault()
+        onAccept(item)
+      }
+      return h(
+        'div',
+        { className: 'dbmcp-sql-suggest', role: 'presentation' },
+        items.length
+          ? h(
+              'ul',
+              { className: 'dbmcp-sql-suggest-list', role: 'listbox', 'aria-label': t('sql.suggestLabel') },
+              items.map((item, at) =>
+                h(
+                  'li',
+                  {
+                    key: String(item.kind) + ':' + String(item.name) + ':' + String(at),
+                    className: 'dbmcp-sql-suggest-item' + (at === index ? ' is-active' : ''),
+                    role: 'option',
+                    'aria-selected': at === index,
+                    onMouseDown: take(item),
+                  },
+                  h('span', { className: 'dbmcp-sql-suggest-name' }, String(item.name)),
+                  item.detail ? h('span', { className: 'dbmcp-hint' }, String(item.detail)) : null,
+                ),
+              ),
+            )
+          : null,
+        notes.map((note, at) => {
+          const key = String(note.kind) + ':' + String(note.source) + ':' + String(note.table) + ':' + String(at)
+          if (note.kind === 'error')
+            return h(
+              'p',
+              { key, className: 'dbmcp-hint dbmcp-edge-error dbmcp-sql-suggest-note' },
+              fmt(t('sql.suggestError'), { source: String(note.source), table: String(note.table) }),
+              /* Why, when the server said: "no such table" and "permission
+                 denied" are both a blank column list and different things to do
+                 about it. The sentence above names the table; this names the
+                 reason. */
+              note.detail ? h('span', { className: 'dbmcp-sql-suggest-why' }, String(note.detail)) : null,
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'dbmcp-btn is-small is-plain',
+                  onMouseDown: (event) => {
+                    if (event && event.preventDefault) event.preventDefault()
+                    onRetry(String(note.source), String(note.table))
+                  },
+                },
+                t('sql.suggestRetry'),
+              ),
+            )
+          if (note.kind === 'cold')
+            return h(
+              'p',
+              { key, className: 'dbmcp-hint dbmcp-sql-suggest-note' },
+              fmt(t('sql.suggestCold'), { source: String(note.source) }),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'dbmcp-btn is-small is-plain',
+                  onMouseDown: (event) => {
+                    if (event && event.preventDefault) event.preventDefault()
+                    onRetrySource(String(note.source))
+                  },
+                },
+                t('sql.suggestRetry'),
+              ),
+            )
+          if (note.kind === 'truncated')
+            return h(
+              'p',
+              { key, className: 'dbmcp-hint dbmcp-sql-suggest-note' },
+              fmt(t('sql.suggestTruncated'), { source: String(note.source) }),
+            )
+          return h(
+            'p',
+            { key, className: 'dbmcp-hint dbmcp-sql-suggest-note' },
+            fmt(t('sql.suggestLoading'), { table: String(note.table) }),
+          )
+        }),
+      )
+    }
+
+    /**
      * The one page in the panel that takes a written statement.
      *
      * Every other page here is a set of actions whose statements the server
@@ -6533,6 +7182,24 @@ window.__ModuleLoader__.load({
          view of a list, not a per-row decision like the cards. */
       const pickFolded = props.pickFolded === true
       const onPickFold = props.onPickFold || ignoreSql
+      /* The completion arrives as data: which candidates, which is highlighted,
+         and whether the list is open are all decided by the page. The panel
+         only turns keys into those decisions, and it owns no state to do it. */
+      const suggestItems = Array.isArray(props.suggestItems) ? props.suggestItems : []
+      const suggestNotes = Array.isArray(props.suggestNotes) ? props.suggestNotes : []
+      const suggestOpen = props.suggestOpen === true && (suggestItems.length > 0 || suggestNotes.length > 0)
+      const suggestIndex = Math.max(0, Math.min(suggestItems.length - 1, Number(props.suggestIndex) || 0))
+      const onCaret = props.onCaret || ignoreSql
+      const onSuggestIndex = props.onSuggestIndex || ignoreSql
+      const onDismiss = props.onDismiss || ignoreSql
+      const onForce = props.onForce || ignoreSql
+      const onAccept = props.onAccept || ignoreSql
+      const onRetryColumns = props.onRetryColumns || ignoreSql
+      const onRetrySource = props.onRetrySource || ignoreSql
+      const reportCaret = (event) => {
+        const target = event && event.target
+        if (target && typeof target.selectionStart === 'number') onCaret(target.selectionStart)
+      }
       const pickRows = pickFolded ? shownSources.filter((source) => ticked.includes(source.id)) : shownSources
       /* Folding with nothing ticked would leave an empty box and no row left to
          tick, which reads as a bug rather than as a fold. */
@@ -6771,14 +7438,74 @@ window.__ModuleLoader__.load({
           'label',
           { className: 'dbmcp-cell' },
           h('span', { className: 'dbmcp-label' }, t('sql.statement')),
-          h('textarea', {
-            className: 'dbmcp-input dbmcp-sql-text',
-            value: statement,
-            spellCheck: false,
-            placeholder: t('sql.placeholder'),
-            disabled: busy,
-            onChange: (event) => onChange(event.target.value),
-          }),
+          h(
+            'div',
+            { className: 'dbmcp-sql-box' },
+            h('textarea', {
+              className: 'dbmcp-input dbmcp-sql-text',
+              /* The page's ref, passed down: the box has to be reachable from
+                 where an accepted completion is applied. */
+              ref: props.sqlBoxRef || undefined,
+              value: statement,
+              spellCheck: false,
+              placeholder: t('sql.placeholder'),
+              disabled: busy,
+              onChange: (event) => {
+                onChange(event.target.value)
+                reportCaret(event)
+              },
+              onSelect: reportCaret,
+              onClick: reportCaret,
+              onKeyDown: (event) => {
+                /* An IME is mid-word: its Enter commits a candidate, its arrows
+                   pick one, and taking any of them would drop a table name into
+                   a half-typed pinyin. Nothing below runs until it is done. */
+                if (event.isComposing) return
+                if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+                  event.preventDefault()
+                  onRun()
+                  return
+                }
+                if (event.ctrlKey && event.key === ' ') {
+                  event.preventDefault()
+                  onForce()
+                  return
+                }
+                if (!suggestOpen) return
+                if (event.key === 'Escape') {
+                  event.preventDefault()
+                  onDismiss()
+                  return
+                }
+                /* Only candidates are accepted, moved between and tabbed over: a
+                   list that is open with nothing but a status line has nothing to
+                   accept, so Enter keeps inserting a newline in the multi-line
+                   box and Tab keeps indenting. */
+                if (suggestItems.length === 0) return
+                if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                  event.preventDefault()
+                  const step = event.key === 'ArrowDown' ? 1 : -1
+                  onSuggestIndex((suggestIndex + step + suggestItems.length) % suggestItems.length)
+                  return
+                }
+                if (event.key === 'Enter' || event.key === 'Tab') {
+                  event.preventDefault()
+                  onAccept(suggestItems[suggestIndex])
+                }
+              },
+            }),
+            suggestOpen
+              ? h(SqlSuggest, {
+                  t,
+                  items: suggestItems,
+                  notes: suggestNotes,
+                  index: suggestIndex,
+                  onAccept,
+                  onRetry: onRetryColumns,
+                  onRetrySource,
+                })
+              : null,
+          ),
         ),
         h(
           'label',
@@ -6825,11 +7552,13 @@ window.__ModuleLoader__.load({
             'button',
             {
               type: 'button',
-              className: 'dbmcp-btn is-small is-primary',
+              className: 'dbmcp-btn is-primary dbmcp-sql-run',
+              title: t('sql.runKeyHint'),
               disabled: busy || ticked.length === 0,
               onClick: () => onRun(),
             },
-            busy ? t('sql.running') : t('sql.run'),
+            h('span', null, busy ? t('sql.running') : t('sql.run')),
+            busy ? null : h('kbd', { className: 'dbmcp-kbd' }, t('sql.runKey')),
           ),
           ...cardFoldButtons(),
         ),
@@ -9805,6 +10534,33 @@ function groupTables(tables) {
       /* Which source cards are folded shut. Like the sort, this describes the
          answer on screen; the next run replaces the cards, so it starts empty. */
       const [sqlFoldedCards, setSqlFoldedCards] = React.useState([])
+      /* Where the caret is, so the completion can be computed from the same
+         render that draws the text. Not persisted: it describes one cursor. */
+      const [sqlCaret, setSqlCaret] = React.useState(0)
+      /* The box itself, so an accepted completion can put the caret after the
+         text it inserted. Held here rather than in `SqlPanel` because that
+         component is presentational and owns no refs; it receives this one as a
+         prop. */
+      const sqlBoxRef = React.useRef(null)
+      /* An offset waiting for the render that carries it. A number while an
+         accept is in flight, `null` the rest of the time — so ordinary typing,
+         which also changes the text, never has a caret to apply. */
+      const sqlPendingCaret = React.useRef(null)
+      /* Table names, per ticked source, read from the host's cache. Fetched on
+         entering the page and whenever the ticks change — never on a keystroke. */
+      const [sqlCatalog, setSqlCatalog] = React.useState({ sources: {} })
+      /* A retry pressed on a source that has nothing cached does not change the
+         missing list — it was missing before and it is missing after — so the
+         pressed count is the change the effect keys on. */
+      const [sqlCatalogRetry, setSqlCatalogRetry] = React.useState(0)
+      /* Columns, per (source, table). A session cache: the point of it is that a
+         table is described once, however many times its name is typed. */
+      const [sqlColumns, setSqlColumns] = React.useState({})
+      const [sqlSuggestIndex, setSqlSuggestIndex] = React.useState(0)
+      /* Closed by Escape, and by nothing else: the next edit or caret move
+         reopens it, because the reader is typing again. */
+      const [sqlSuggestDismissed, setSqlSuggestDismissed] = React.useState(false)
+      const [sqlSuggestForced, setSqlSuggestForced] = React.useState(false)
       const setSqlResult = (value) => {
         keepResult('sql', value)
         setSqlResultState(value)
@@ -9815,6 +10571,10 @@ function groupTables(tables) {
         setSqlSort({ key: '', descending: false })
         setSqlFilter('')
         setSqlFoldedCards([])
+        /* The run is over, so the list folds out of the way — an answer, a page
+           of failures, or a transport error all end the same way, and the next
+           edit or caret move brings the list back. */
+        setSqlSuggestDismissed(true)
       }
       const [sqlBusy, setSqlBusy] = React.useState(false)
       const [sqlError, setSqlError] = React.useState(null)
@@ -11884,6 +12644,65 @@ function groupTables(tables) {
        * cannot tell, and a control that guessed would either block a safe read or
        * wave through a write. `false` is the honest answer, and the server
        * ignores the flag for a statement that needs no confirmation. */
+      /* Catalog and column reads for the completion. Neither is part of the
+         statement's action: the catalog comes from the host's on-disk table
+         cache, and a column list is the existing schema route. */
+      const loadSqlCatalog = async (ids) => {
+        const wanted = Array.isArray(ids) ? ids.filter(Boolean) : []
+        if (!wanted.length) return
+        try {
+          const payload = await apiGet(sqlCatalogPath(wanted))
+          const got = (payload && payload.sources) || {}
+          setSqlCatalog((current) => ({ sources: { ...(current.sources || {}), ...got } }))
+        } catch {
+          /* A page that cannot read the cache still runs statements. What is
+             written down here is the honest answer — this source has no table
+             names to offer — and it is also the thing that stops the effect
+             from asking again on every render. The note that carries it holds
+             a retry, because the advice it gives ("open the data sources page
+             once") fills the cache on disk and a retry is then the only way to
+             see it without reloading the page. */
+          setSqlCatalog((current) => sqlCatalogFailed(current, wanted))
+        }
+      }
+
+      /* Dropping the entry puts the id back among the missing, and bumping the
+         counter makes that a change the effect can see even when the read
+         answers with the same "nothing cached" as last time. One press is one
+         request; a source that will never answer costs one per press, which is
+         the reader's own doing. */
+      const retrySqlCatalog = (source) => {
+        const id = String(source)
+        setSqlCatalog((current) => {
+          const next = { ...(current.sources || {}) }
+          delete next[id]
+          return { sources: next }
+        })
+        setSqlCatalogRetry((count) => count + 1)
+      }
+
+      const loadSqlColumns = async (source, table) => {
+        const key = String(source) + '\u0000' + String(table)
+        setSqlColumns((current) => sqlColumnsOpening(current, key))
+        try {
+          const payload = await apiGet(sqlColumnPath(source, table))
+          /* The rule lives in `sqlColumnRead`: a `ok: false` reply and an empty
+             column list are both failures, and both must land as a note with a
+             retry rather than as "this table has no columns". */
+          const read = sqlColumnRead(payload)
+          if (read.error) {
+            const text = failureText(t, read.error === true ? {} : read.error, t('sql.suggestErrorShort'))
+            setSqlColumns((current) => sqlColumnError(current, key, text))
+            return
+          }
+          setSqlColumns((current) => sqlColumnLoaded(current, key, read.columns))
+        } catch (error) {
+          const body = (error && error.payload) || {}
+          const text = failureText(t, body.error || body, body.message || (error && error.message) || '')
+          setSqlColumns((current) => sqlColumnError(current, key, text))
+        }
+      }
+
       const runSql = async () => {
         const sqlTargets = sqlTargetsFor(sqlTicked, sources)
         if (!sqlTargets.length) {
@@ -11920,6 +12739,77 @@ function groupTables(tables) {
         } finally {
           setSqlBusy(false)
         }
+      }
+
+      /* One pure call decides the whole list; the page only performs the two
+         side effects it asks for. `forced` is Ctrl+Space, `dismissed` is Escape,
+         and everything else is derived from the text and the caret. */
+      const sqlSuggestion = sqlSuggest({
+        text: sqlStatement,
+        caret: sqlCaret,
+        catalog: sqlCatalog,
+        columns: sqlColumns,
+        forced: sqlSuggestForced,
+      })
+      const sqlSuggestOpen = sqlSuggestDismissed ? false : sqlSuggestion.open
+      const sqlSuggestAt = Math.max(0, Math.min(sqlSuggestion.items.length - 1, sqlSuggestIndex))
+      /* Which catalog ids are still waiting on a read. A source whose read
+         failed carries `missing: true`, so it is not asked again on every
+         render; the missing ids are in the dependency string as well, so that
+         a tick added while the tab is already `sql` fires this, and so that
+         `retrySqlCatalog` — which drops the entry — fires it again. `tab`, not
+         `state.tab`: the active tab is derived from `view.mode`, and
+         `state.tab` would always be undefined, so switching into the page
+         would never re-run this. */
+      const sqlCatalogMissing = sqlCatalogWanted(sqlTargetsFor(sqlTicked, sources), sqlCatalog.sources)
+      React.useEffect(() => {
+        if (tab !== 'sql') return
+        if (sqlCatalogMissing.length) void loadSqlCatalog(sqlCatalogMissing)
+      }, [tab, sqlTicked.join(','), sources.length, sqlCatalogMissing.join(','), sqlCatalogRetry])
+      /* Columns: only for what the last suggestion said was missing. `needs` is
+         empty while a table is loading or has failed, so this cannot loop. */
+      React.useEffect(() => {
+        for (const need of sqlNeedsUnique(sqlSuggestion.needs)) void loadSqlColumns(need.source, need.table)
+      }, [sqlSuggestion.needs.map((need) => need.source + '\u0000' + need.table).join('|')])
+
+      const acceptSqlSuggestion = (item) => {
+        if (!item) return
+        const start = Math.max(0, Math.min(sqlStatement.length, Number(item.start) || 0))
+        const end = Math.max(start, Math.min(sqlStatement.length, Number(item.end) || 0))
+        const insert = String(item.insert || '')
+        remember('sqlStatement', setSqlStatement)(sqlStatement.slice(0, start) + insert + sqlStatement.slice(end))
+        setSqlCaret(start + insert.length)
+        /* `sqlCaret` is only what the next computation reads. The box's own
+           selection has to be moved for real, or the next character typed lands
+           where the caret used to be — accepting `select` over `sel` and then
+           pressing space gave `sel ect`. A controlled textarea does not adopt a
+           programmatic `value` change's end position, so the offset is parked
+           here and applied after the render that carries the new text. */
+        sqlPendingCaret.current = start + insert.length
+        setSqlSuggestIndex(0)
+        setSqlSuggestDismissed(false)
+        setSqlSuggestForced(false)
+      }
+
+      /* Runs after the box has the text the accept produced: the browser has
+         already restored its own selection by then, so this is the moment to
+         overwrite it. Not `useLayoutEffect` — a synchronous pre-paint hook would
+         be the tidier choice in a browser, but it is one more React surface than
+         the panel needs, and the caret is corrected before the next keypress
+         either way. */
+      React.useEffect(() => {
+        const pending = sqlPendingCaret.current
+        if (!sqlApplyCaret(sqlBoxRef.current, pending)) return
+        sqlPendingCaret.current = null
+      }, [sqlStatement])
+
+      const retrySqlColumns = (source, table) => {
+        const key = String(source) + '\u0000' + String(table)
+        setSqlColumns((current) => {
+          const next = { ...current }
+          delete next[key]
+          return next
+        })
       }
 
       /* How long one statement may run, edited in seconds even though the file
@@ -16747,13 +17637,21 @@ function groupTables(tables) {
           t,
           sources,
           statement: sqlStatement,
+          sqlBoxRef,
           ticked: sqlTicked,
           rows: sqlRows,
           consent: sqlConsentOn,
           busy: sqlBusy,
           result: sqlResult,
           error: sqlError,
-          onChange: remember('sqlStatement', setSqlStatement),
+          onChange: (text) => {
+            /* Ordinary typing supersedes any offset an accept parked: the
+               reader has already put the caret where they want it. */
+            sqlPendingCaret.current = null
+            remember('sqlStatement', setSqlStatement)(text)
+            setSqlSuggestForced(false)
+            setSqlSuggestDismissed(false)
+          },
           onRows: remember('sqlRows', setSqlRows),
           onConsent: remember('sqlConsentOn', setSqlConsentOn),
           onTicked,
@@ -16780,6 +17678,30 @@ function groupTables(tables) {
               folded ? answers.map((entry, index) => String(((entry.datasource || {}).id) || index)) : [],
             )
           },
+          suggestItems: sqlSuggestion.items,
+          suggestNotes: sqlSuggestion.notes,
+          suggestOpen: sqlSuggestOpen,
+          suggestIndex: sqlSuggestAt,
+          onCaret: (caret) => {
+            /* A caret the reader placed themselves also supersedes the accept's
+               pending offset, for the same reason. */
+            sqlPendingCaret.current = null
+            setSqlCaret(Number(caret) || 0)
+            setSqlSuggestDismissed(false)
+            /* A caret move ends the Ctrl+Space override as well. Leaving it set
+               meant the list came back on the next click anywhere in the box —
+               after the reader had already pressed Escape to close it. */
+            setSqlSuggestForced(false)
+          },
+          onSuggestIndex: setSqlSuggestIndex,
+          onDismiss: () => setSqlSuggestDismissed(true),
+          onForce: () => {
+            setSqlSuggestForced(true)
+            setSqlSuggestDismissed(false)
+          },
+          onAccept: acceptSqlSuggestion,
+          onRetryColumns: retrySqlColumns,
+          onRetrySource: retrySqlCatalog,
           onRun: () => {
             void runSql()
           },
@@ -17467,14 +18389,41 @@ function groupTables(tables) {
         Breadcrumbs,
         MainPanel,
         SqlPanel,
+        SqlSuggest,
         /* The ticked list narrowed to the sources that still exist. */
         sqlTargetsFor,
         /* The typed row cap made safe for the wire. */
         sqlRowCap,
+        /* The completion's judgement: the word at the caret, the tables the
+           statement names, and which of those the catalog knows. */
+        sqlWordAt,
+        sqlScope,
+        sqlResolvable,
+        sqlBlankLiterals,
+        /* What the dropdown offers, and the vocabulary it offers from. */
+        sqlRank,
+        sqlSuggest,
+        /* Which sources the page still owes a catalog read, and which column
+           reads are one read. Both are the wiring's own rules, so they are
+           checked without a browser. */
+        sqlCatalogWanted,
+        sqlNeedsUnique,
+        sqlColumnRead,
+        sqlCatalogPath,
+        sqlColumnPath,
+        sqlColumnsOpening,
+        sqlColumnError,
+        sqlColumnLoaded,
+        sqlCatalogFailed,
+        SQL_KEYWORDS,
         /* The merged table's ordering and its filtered view — pure functions, so
            the rules are testable without a browser. */
         sqlCompare,
         sqlVisible,
+        /* Where an accepted completion leaves the caret. The React tests cannot
+           reach a real textarea, so the rule is a function that takes the box it
+           should move and a stub can stand in for it. */
+        sqlApplyCaret,
         /* The five tints a merged row can wear, by source id. */
         sqlSourceTints,
         IdChip,

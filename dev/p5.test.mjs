@@ -1521,6 +1521,143 @@ try {
     sceneEmptyNote.status !== 404 && !/note/.test(JSON.stringify(sceneEmptyNote.body?.error || '')),
     JSON.stringify(sceneEmptyNote.body).slice(0, 160),
   )
+
+  /* ---- the SQL page's table-name completion ----------------------------------
+     The names a completion offers are already on disk: every `list_tables` and
+     every `describe_table` leaves a catalog file behind. This section arranges a
+     few of them and asks the route to read them. No database is involved, which
+     is the point — a completion that connected would be unusable. */
+  await mkdir(join(dir, 'catalog'), { recursive: true })
+  await writeFile(
+    join(dir, 'catalog', 'alpha.json'),
+    JSON.stringify({
+      tables: {
+        customer: { columns: { id: 'bigint', name: 'text' }, readAt: '2026-12-01T00:00:00.000Z' },
+        orders: { columns: {}, readAt: '2026-12-01T00:00:00.000Z' },
+      },
+      savedAt: '2026-12-01T00:00:00.000Z',
+    }),
+  )
+  /* A second file for the same source is what a schema-wide listing writes. The
+     two must merge: a reader who typed `customer` does not care which file it
+     came from. */
+  await writeFile(
+    join(dir, 'catalog', 'alpha__sales.json'),
+    JSON.stringify({
+      tables: {
+        customer: { columns: { id: 'bigint', region: 'text' } },
+        invoice: { columns: { id: 'bigint' } },
+      },
+    }),
+  )
+  /* The named schema file is read first and its answer wins a disagreement;
+     the plain file only fills the gaps. Without this, a stale column type in
+     the plain file would show up in completion over the schema file's answer. */
+  await writeFile(
+    join(dir, 'catalog', 'gamma.json'),
+    JSON.stringify({ tables: { t: { columns: { id: 'bigint', plain_only: 'text' } } } }),
+  )
+  await writeFile(
+    join(dir, 'catalog', 'gamma__sales.json'),
+    JSON.stringify({ tables: { t: { columns: { id: 'int', named_only: 'text' } } } }),
+  )
+  const gammaReply = await get('/sql/catalog?datasources=gamma')
+  const gamma = (gammaReply.body.sources || {}).gamma || {}
+  const gammaRow = (gamma.tables || []).find((entry) => entry.name === 't') || {}
+  check(
+    'sql catalog: the named schema file wins a column disagreement and the plain file fills gaps',
+    gammaRow.columns &&
+      gammaRow.columns.id === 'int' &&
+      gammaRow.columns.plain_only === 'text' &&
+      gammaRow.columns.named_only === 'text',
+    JSON.stringify(gammaRow.columns),
+  )
+
+  const catalog = await get('/sql/catalog?datasources=alpha,beta')
+  check('sql catalog: the route answers', catalog.status === 200 && catalog.body.ok === true, String(catalog.status))
+  const alpha = (catalog.body.sources || {}).alpha || {}
+  check(
+    'sql catalog: both files of one source merge into one list',
+    alpha.tables && alpha.tables.map((entry) => entry.name).join(',') === 'customer,invoice,orders',
+    JSON.stringify((alpha.tables || []).map((entry) => entry.name)),
+  )
+  const customerRow = (alpha.tables || []).find((entry) => entry.name === 'customer') || {}
+  check(
+    'sql catalog: a column known to either file survives',
+    customerRow.columns &&
+      customerRow.columns.id === 'bigint' &&
+      customerRow.columns.region === 'text' &&
+      customerRow.columns.name === 'text',
+    JSON.stringify(customerRow.columns),
+  )
+  const beta = (catalog.body.sources || {}).beta || {}
+  check('sql catalog: a source with no cache says so', beta.missing === true && (beta.tables || []).length === 0, JSON.stringify(beta))
+  check('sql catalog: nothing is truncated here', alpha.truncated === false, String(alpha.truncated))
+
+  /* The export exists because this answer depends on a directory a test can
+     arrange: the merge and the cap are worth asserting on the function itself,
+     not only through the route's parsing. */
+  const readCatalog = host.__test?.readCatalog
+  check('sql catalog: the reader is reachable as a function, not only as a route', typeof readCatalog === 'function')
+  const directRead = typeof readCatalog === 'function' ? await readCatalog(['alpha']) : { sources: {} }
+  check(
+    'sql catalog: the function answers the shape the route serves',
+    ((directRead.sources || {}).alpha?.tables || []).length === 3,
+    JSON.stringify((directRead.sources || {}).alpha?.tables),
+  )
+
+  const noArgs = await get('/sql/catalog')
+  check('sql catalog: no datasources is a 400', noArgs.status === 400 && noArgs.body.ok === false, String(noArgs.status))
+  const blankArgs = await get('/sql/catalog?datasources=,,')
+  check(
+    'sql catalog: a list of blanks is the same 400 as no list at all',
+    blankArgs.status === 400 && blankArgs.body.ok === false,
+    String(blankArgs.status),
+  )
+  const tooMany = await get('/sql/catalog?datasources=' + Array.from({ length: 17 }, (_, at) => `s${at}`).join(','))
+  check('sql catalog: seventeen sources is a 400', tooMany.status === 400, String(tooMany.status))
+
+  /* A catalogue file that is there but will not parse is not the same answer as
+     no file at all, and the difference is the reader's: "nothing cached yet"
+     tells them where to go, while an empty list says there is nothing to
+     complete. `readJson` distinguishes the two, so the route has to keep the
+     distinction instead of folding both into `tables: []`. */
+  await writeFile(join(dir, 'catalog', 'broken.json'), '{"tables": {"trunca')
+  const unparsableReply = await get('/sql/catalog?datasources=broken')
+  const unparsable = (unparsableReply.body.sources || {}).broken || {}
+  check(
+    'sql catalog: a file that will not parse is missing, not an empty catalogue',
+    unparsable.missing === true && (unparsable.tables || []).length === 0,
+    JSON.stringify(unparsable),
+  )
+  /* A parse failure in one of a source's several files must not throw away the
+     tables the other files hold: half a catalogue is still a catalogue, and the
+     completion uses it. */
+  await writeFile(join(dir, 'catalog', 'partial.json'), '{"tables": {')
+  await writeFile(
+    join(dir, 'catalog', 'partial__sales.json'),
+    JSON.stringify({ tables: { ledger: { columns: { id: 'bigint' } } } }),
+  )
+  const halfCacheReply = await get('/sql/catalog?datasources=partial')
+  const halfCache = (halfCacheReply.body.sources || {}).partial || {}
+  check(
+    'sql catalog: one unreadable file does not discard the readable ones',
+    halfCache.missing === false && (halfCache.tables || []).map((entry) => entry.name).join(',') === 'ledger',
+    JSON.stringify(halfCache),
+  )
+
+  /* The cap is what keeps a 1026-table catalogue from arriving whole on every
+     page load; a truncated list must say it is truncated. */
+  const wideCatalog = { tables: {} }
+  for (let at = 0; at < 2001; at += 1) wideCatalog.tables[`t${String(at).padStart(4, '0')}`] = { columns: {} }
+  await writeFile(join(dir, 'catalog', 'wide.json'), JSON.stringify(wideCatalog))
+  const cappedReply = await get('/sql/catalog?datasources=wide')
+  const cappedWide = (cappedReply.body.sources || {}).wide || {}
+  check(
+    'sql catalog: two thousand tables is the cap, and it is announced',
+    (cappedWide.tables || []).length === 2000 && cappedWide.truncated === true,
+    `${(cappedWide.tables || []).length} truncated=${cappedWide.truncated}`,
+  )
 } finally {
   // End the endpoint before the handler goes away. `host.dispose()` kills the
   // child too, but stopping first keeps the intent visible and covers the failing
