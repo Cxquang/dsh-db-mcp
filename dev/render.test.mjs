@@ -5447,6 +5447,22 @@ if (typeof SqlPanel !== 'function') {
     coldDot.open === true,
     String(coldDot.open),
   )
+  /* The same note on the other branch: with no qualifier there is no table to
+     read, so the only thing that can explain a list built from nothing is a
+     source whose catalogue was never read. Dropping that line left every check
+     green, because the unresolved-qualifier case above exercises the other
+     branch of the same `if`. */
+  const coldTables = sqlSuggest({
+    text: 'select * from ',
+    caret: 14,
+    catalog: { sources: { 'shard-a': { tables: [], missing: true, truncated: false } } },
+    columns: {},
+  })
+  check(
+    'sql completion: a cold catalogue with no qualifier is named too',
+    coldTables.notes.some((note) => note.kind === 'cold' && note.source === 'shard-a'),
+    JSON.stringify(coldTables.notes),
+  )
   /* `<= 12` alone passes even when nothing matches, so matching needs content
      assertions: a needle that hits one column, and a word that cannot match. */
   const matching = sqlSuggest({ text: 'select * from stock_move where i', caret: 32, catalog: suggestCatalog, columns: {} })
