@@ -6444,6 +6444,13 @@ check(
  * The body ends at its matching brace, counted rather than guessed from
  * indentation: `onCaret` and `onChange` are sibling properties of one object and
  * both close at the same indent, so an indent rule would cut the first short. */
+/* These lines are matched only at the start of a line, which is what makes a
+ * commented-out copy fail: `// sqlApplyCaret(...)` does not begin with the code.
+ * Stripping comments first would have been the tidier idea and is wrong here —
+ * the prose above these lines contains apostrophes, and a stripper that tracks
+ * quotes cannot tell `page's` inside a comment from a string, so it swallows the
+ * rest of the file and every check after it reads nothing. */
+const atLineStart = (pattern) => new RegExp(`(^|\\n)[ \\t]*${pattern}`)
 const sqlBody = (header) => {
   const at = appSource.indexOf(header)
   if (at < 0) return ''
@@ -6484,8 +6491,8 @@ const sqlBody = (header) => {
 }
 check(
   'sql page: accepting a completion keeps the box and the caret in step',
-  /setSqlCaret\(start \+ insert\.length\)/.test(sqlBody('const acceptSqlSuggestion = (item) => {')) &&
-    /remember\('sqlStatement'/.test(sqlBody('const acceptSqlSuggestion = (item) => {')),
+  atLineStart('setSqlCaret\\(start \\+ insert\\.length\\)').test(sqlBody('const acceptSqlSuggestion = (item) => {')) &&
+    atLineStart("remember\\('sqlStatement'").test(sqlBody('const acceptSqlSuggestion = (item) => {')),
   '',
 )
 /* The accept has to park the offset it wants, not only compute it. `setSqlCaret`
@@ -6497,24 +6504,30 @@ check(
  * the one above. */
 check(
   'sql page: an accepted completion parks the offset the box will take',
-  /sqlPendingCaret\.current = start \+ insert\.length/.test(sqlBody('const acceptSqlSuggestion = (item) => {')),
+  atLineStart('sqlPendingCaret\\.current = start \\+ insert\\.length').test(
+    sqlBody('const acceptSqlSuggestion = (item) => {'),
+  ),
   sqlBody('const acceptSqlSuggestion = (item) => {').slice(0, 400),
 )
 /* The offset is only ever used if something reads it. Both halves of that path
  * are asserted by name, because a parked offset nobody applies is dead weight
  * that reads like a fix. */
 {
-  const panelStart = appSource.indexOf('props.sqlBoxRef')
-  const boxRefInTextarea = /ref: props\.sqlBoxRef/.test(appSource)
+  /* Both lines are matched at the start of a line: `ref: props.sqlBoxRef` also
+     occurs in the prose above the textarea, and commenting either line out is how
+     the caret bug gets reintroduced — a copy prefixed with `//` no longer begins
+     with the code, so it cannot satisfy these. */
+  const boxRefInTextarea = atLineStart('ref: props\\.sqlBoxRef').test(appSource)
   check(
     'sql page: the textarea takes the ref it is handed',
     boxRefInTextarea,
     boxRefInTextarea ? '' : 'the textarea draws without a ref, so nothing can move its caret',
   )
+  const applyInEffect = atLineStart('if \\(!sqlApplyCaret\\(sqlBoxRef\\.current, pending\\)\\) return').test(appSource)
   check(
     'sql page: the parked offset is applied after the render that carries the text',
-    /sqlApplyCaret\(sqlBoxRef\.current, pending\)/.test(appSource),
-    panelStart < 0 ? 'sqlBoxRef is never passed to the panel' : '',
+    applyInEffect,
+    'nothing reads the parked offset, so accepting a completion leaves the caret where it was',
   )
 }
 /* Two switches clear the dismissal, and they clear it for different reasons: a
@@ -6526,12 +6539,28 @@ check(
   const changeBody = sqlBody('onChange: (text) => {')
   check(
     'sql page: an edit un-dismisses the list',
-    /setSqlSuggestDismissed\(false\)/.test(changeBody),
+    atLineStart('setSqlSuggestDismissed\\(false\\)').test(changeBody),
     changeBody.slice(0, 200),
   )
   check(
     'sql page: a caret move un-dismisses the list, and ends the Ctrl+Space override',
-    /setSqlSuggestDismissed\(false\)/.test(caretBody) && /setSqlSuggestForced\(false\)/.test(caretBody),
+    atLineStart('setSqlSuggestDismissed\\(false\\)').test(caretBody) &&
+      atLineStart('setSqlSuggestForced\\(false\\)').test(caretBody),
+    caretBody.slice(0, 200),
+  )
+  /* A parked offset outlives the accept only until the reader does something of
+     their own. Without these two clears the offset survives the next keystroke
+     and is applied by a later render, moving the caret back to where the last
+     accepted word ended — the same class of bug as the one the park fixes, only
+     intermittent, which is why neither line may go unchecked. */
+  check(
+    'sql page: typing clears the offset an accept parked',
+    atLineStart('sqlPendingCaret\\.current = null').test(changeBody),
+    changeBody.slice(0, 200),
+  )
+  check(
+    'sql page: a caret move clears the offset an accept parked',
+    atLineStart('sqlPendingCaret\\.current = null').test(caretBody),
     caretBody.slice(0, 200),
   )
 }
