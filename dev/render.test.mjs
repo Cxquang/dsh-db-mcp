@@ -5184,6 +5184,34 @@ if (typeof SqlPanel !== 'function') {
       sqlWordAt('from stock_move sm where sm.', 28).qualifier === 'sm',
     JSON.stringify(sqlWordAt('from stock_move sm where sm.', 28)),
   )
+  /* A table whose name is a reserved word is written `"order"` and its alias
+     `"o"`. Offering customer's columns on `"order".` would splice two tables
+     together, so the qualifier has to survive the quotes. */
+  check(
+    'sql completion: a quoted qualifier is that table',
+    JSON.stringify(sqlWordAt('select * from "order" o where "order".', 38)) ===
+      JSON.stringify({ word: '', start: 38, end: 38, qualifier: 'order' }) &&
+      JSON.stringify(sqlWordAt('select * from "order" o where "order".c', 39)) ===
+        JSON.stringify({ word: 'c', start: 38, end: 39, qualifier: 'order' }),
+    JSON.stringify(sqlWordAt('select * from "order" o where "order".', 38)) +
+      ' / ' +
+      JSON.stringify(sqlWordAt('select * from "order" o where "order".c', 39)),
+  )
+  check(
+    'sql completion: a quoted qualifier keeps the dot replacement range after it',
+    sqlWordAt('select * from "order" o where "order".', 38).start === 38 &&
+      sqlWordAt('select * from "order" o where "order".c', 39).start === 38,
+    JSON.stringify(sqlWordAt('select * from "order" o where "order".c', 39)),
+  )
+  check(
+    'sql completion: a quoted alias is read as one',
+    JSON.stringify(sqlScope('select * from "order" "o" join customer c on 1 = 1')) ===
+      JSON.stringify([
+        { name: 'order', alias: 'o' },
+        { name: 'customer', alias: 'c' },
+      ]),
+    JSON.stringify(sqlScope('select * from "order" "o" join customer c on 1 = 1')),
+  )
 
   check(
     'sql completion: from and join both open a table',

@@ -975,7 +975,15 @@
       if (start > 0 && source[start - 1] === '.') {
         let from = start - 1
         while (from > 0 && wordChar.test(source[from - 1])) from -= 1
-        qualifier = source.slice(from, start - 1)
+        /* A quoted identifier keeps its spaces and reserved words: `"order".`
+           is the same qualifier as `order.`, and `"my table".` names a table no
+           bare word could spell. Scanning back to the opening quote keeps the
+           two spellings pointing at one table. */
+        if (from > 0 && source[from - 1] === '"') {
+          const open = source.lastIndexOf('"', from - 2)
+          if (open >= 0) from = open
+        }
+        qualifier = source.slice(from, start - 1).replace(/"/g, '')
       }
       return { word: source.slice(start, at), start, end, qualifier }
     }
@@ -1046,7 +1054,7 @@
     function sqlScope(text) {
       const blanked = sqlBlankLiterals(text)
       const pattern = new RegExp(
-        '\\b(from|join)\\s+([A-Za-z0-9_$."]+)(?:\\s+(?:as\\s+)?' + SQL_ALIAS_STOP + '([A-Za-z0-9_$]+))?',
+        '\\b(from|join)\\s+([A-Za-z0-9_$."]+)(?:\\s+(?:as\\s+)?' + SQL_ALIAS_STOP + '(?:"([^"]+)"|([A-Za-z0-9_$]+)))?',
         'gi',
       )
       const found = []
@@ -1054,7 +1062,7 @@
       while (match) {
         const raw = String(match[2] || '').replace(/"/g, '')
         const name = raw.includes('.') ? raw.slice(raw.lastIndexOf('.') + 1) : raw
-        const alias = String(match[3] || '')
+        const alias = String(match[3] || match[4] || '')
         found.push({ name, alias: SQL_NOT_AN_ALIAS.has(alias.toLowerCase()) ? '' : alias })
         match = pattern.exec(blanked)
       }
