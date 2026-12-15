@@ -5396,6 +5396,19 @@ if (typeof SqlPanel !== 'function') {
     'sql completion: the list is capped at twelve',
     sqlSuggest({ text: 'select * from stock_move where i', caret: 32, catalog: suggestCatalog, columns: {}, forced: true }).items.length <= 12,
   )
+  /* `<= 12` is satisfied by a cap of four, and by a fixture that matches
+     nothing at all. A catalogue wide enough to overflow says the cap is exactly
+     twelve — the number the list can draw without scrolling past the box. */
+  {
+    const wide = { sources: { 'shard-a': { tables: [] } } }
+    for (let at = 1; at <= 40; at += 1) wide.sources['shard-a'].tables.push({ name: `t${String(at).padStart(2, '0')}`, columns: {} })
+    const crowded = sqlSuggest({ text: 'select * from t', caret: 14, catalog: wide, columns: {}, forced: true })
+    check(
+      'sql completion: forty matches come back as exactly twelve',
+      crowded.items.length === 12 && crowded.items.every((item) => /^t\d\d$/.test(item.name)),
+      `${crowded.items.length}: ${crowded.items.map((item) => item.name).join(',')}`,
+    )
+  }
   check('sql completion: the keyword list is not empty', SQL_KEYWORDS.length > 20, String(SQL_KEYWORDS.length))
   /* A dot asks for a column, so a dot whose table the catalog has never heard of
      must ask for nothing at all. Falling through to the table list would offer
@@ -6350,15 +6363,6 @@ if (typeof SqlPanel !== 'function') {
      candidate to accept. The guard is the exact statement below; no other branch
      in the handler spells `length === 0`, so deleting it fails this even if the
      rest of the handler still compiles. */
-  {
-    const loadingBox = loadingTree ? collect(loadingTree, (node) => node.type === 'textarea')[0] || { props: {} } : { props: {} }
-    const guardSource = String(loadingBox.props.onKeyDown)
-    check(
-      'sql page: an empty candidate list leaves the typing keys to the box',
-      /if \(suggestItems\.length === 0\) return/.test(guardSource),
-      guardSource,
-    )
-  }
   /* The guard by behaviour: with no candidates the arrows, Enter and Tab must
      not be taken from the multi-line box, while Escape still dismisses. The
      check above reads the handler's source for the guard; this one presses the
