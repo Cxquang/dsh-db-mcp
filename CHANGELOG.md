@@ -32,18 +32,21 @@ report of each version in more detail.
   it never covers the line being typed, and one table held by two sources is one
   row naming both — the same shape the merged table's provenance column has.
   A table whose columns cannot be read says so and offers a retry naming its
-  source; a source with nothing cached says that and points at the page that
-  fills the cache; a source with more tables than the list covers says how far
-  it got. None of the three is an empty list, which would read as "there is
-  nothing to complete" — a different and wrong answer.
-  (`client.parts/app.js`, `client.parts/dict.js`, `dev/render.test.mjs`.)
+  source in the note; a source with nothing cached says that and points at the
+  place that fills the cache — that source's **Structure** view; a source with
+  more tables than the list covers says how far it got. None of the three is an
+  empty list, which would read as "there is nothing to complete" — a different
+  and wrong answer. (`client.parts/app.js`, `client.parts/dict.js`,
+  `dev/render.test.mjs`.)
 
 ### Changed
-- **The SQL page's run control is its primary action.** It was the same size and
-  weight as the fold switches beside it, which put the one thing the page exists
-  to do level with two things that only arrange the output. It is now the page's
-  one filled control, and `Ctrl+Enter` in the statement box runs without leaving
-  the keyboard (`Cmd+Enter` on macOS). (`client.parts/app.js`,
+- **The SQL page's run control is its primary action.** It had been drawn at the
+  size of the small switches beside it, which put the one thing the page exists to
+  do level with two things that only arrange the output. It now reads at
+  14px/600 with a full action's padding, keeps the filled brand treatment it
+  already had, and carries its shortcut inline as a `kbd` — `Ctrl+Enter` runs
+  without leaving the keyboard (`Cmd+Enter` on macOS) — with the same wording in
+  its title. (`client.parts/app.js`, `client.parts/style.js`,
   `client.parts/dict.js`, `docs/guide.md`, `docs/guide.zh.md`.)
 - **The CI workflows run on node24 actions.** `actions/checkout@v4`,
   `actions/setup-node@v4` and `actions/setup-python@v5` all target the node20

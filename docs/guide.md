@@ -353,7 +353,9 @@ on screen. The filter box above the tree matches table names and schema names. T
 controller sends the table's schema along with its name, so two tables with the
 same name in different schemas stay distinct. It is served by `GET /schema`,
 which only forwards `list_tables` / `describe_table` to the MCP server — the page
-cannot run SQL, and nothing is cached. The header row keeps the way back to the
+cannot run SQL, and it writes no row data. What it reads of the catalogue it keeps,
+which is what the SQL page's completion draws its table names from. The header row
+keeps the way back to the
 list, the connection target and the same identifier chip, so the handle the agent
 needs is in view while you read the tables.
 
@@ -454,15 +456,24 @@ table's provenance column does, so the list does not look doubled.
 The list is drawn under the box rather than at the caret, so it never covers the line
 being typed. `↑`/`↓` move, `Enter` or `Tab` accepts, `Esc` closes, and `Ctrl+Space`
 opens it where nothing else would — which is also the way back to a list you dismissed
-a moment ago. While it is open `Enter` accepts instead of inserting a newline and `Tab`
-accepts instead of indenting; shut, both behave normally.
+a moment ago; the next keystroke or click clears that override, so the list goes back to
+following what you type. While a candidate is showing `Enter` accepts instead of
+inserting a newline and `Tab` accepts instead of moving the focus on. A list holding
+only a note has nothing to accept: there `Enter` still inserts a newline and the arrows
+do nothing.
 
-A table whose columns cannot be read says so in the list and offers a retry, and the
-retry names the source it is asking. A source with nothing cached says that instead,
-and points at the Data sources page, which is what fills the cache. Neither is an empty
-list, because an empty list says "there is nothing to complete", which would be a
-different and wrong answer. A source with more tables than completion covers says how
-far it got rather than quietly stopping.
+Completion covers the ticked sources only, so the list cannot offer a table the run
+would not reach; running the statement closes it.
+
+A table whose columns cannot be read says so in the list and offers a retry; the note
+names the source it is asking about, though the button itself just says retry. A source
+with nothing cached says that instead and points at the place that fills the cache —
+opening that source's **Structure** view (or **Refresh directory** on the Share page)
+reads its tables and keeps them. Neither is an empty list, because an empty list says
+"there is nothing to complete", which would be a different and wrong answer. A source
+with more tables than completion covers says how far it got rather than quietly
+stopping. Both notes come with a retry, and retries are buttons: a reader driving the
+page from the keyboard cannot take them.
 
 ## The relations page
 
