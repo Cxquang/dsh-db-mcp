@@ -2768,6 +2768,17 @@
         align-items: center;
         gap: 8px;
       }
+      /* The reason a column read failed, when the server gave one. Muted and
+         truncated, because it is the detail beside the sentence and not a second
+         sentence: the note names the table, this says why. */
+      .dbmcp-sql-suggest-why {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        opacity: 0.75;
+        font-size: 11.5px;
+      }
       /* The SQL page draws two kinds of table — the merged answer and, when no
          merge could be built, one per source — and they are the same table seen
          twice: same columns, same rows, same job. One rule covers both so a

@@ -5375,6 +5375,14 @@ if (typeof SqlPanel !== 'function') {
     JSON.stringify(broken.notes),
   )
   check('sql completion: a failed read is not retried on its own', broken.needs.length === 0, JSON.stringify(broken.needs))
+  /* The server's sentence is carried out with the note, because the note's own
+     wording names a table and the reason is what the reader acts on: "no such
+     table" and "permission denied" are the same empty column list. */
+  check(
+    'sql completion: a failed read carries the reason the server gave',
+    broken.notes[0].detail === 'connection refused',
+    JSON.stringify(broken.notes),
+  )
   /* Nothing typed, nothing in scope: the reader gets the vocabulary. */
   const empty = sqlSuggest({ text: '', caret: 0, catalog: suggestCatalog, columns: {} })
   check('sql completion: an empty box stays shut', empty.open === false, JSON.stringify(empty.items))
@@ -5405,6 +5413,26 @@ if (typeof SqlPanel !== 'function') {
     'sql completion: a dot on an unknown table offers nothing',
     unresolved.items.length === 0 && unresolved.open === false,
     JSON.stringify({ items: unresolved.items.map((item) => item.kind + ':' + item.name), open: unresolved.open }),
+  )
+  /* ...but silence is only right when the catalogue was read. A source whose
+     catalogue was never read explains why the alias resolves to nothing, and
+     that is a different answer from "you typed the wrong alias": the reader can
+     act on the first (tick the source, retry the read) and not on the second. */
+  const coldDot = sqlSuggest({
+    text: unresolvedText,
+    caret: 37,
+    catalog: { sources: { 'shard-a': { tables: [], missing: true, truncated: false } } },
+    columns: {},
+  })
+  check(
+    'sql completion: a dot on an unknown table names a cold catalogue',
+    coldDot.items.length === 0 && coldDot.notes.some((note) => note.kind === 'cold' && note.source === 'shard-a'),
+    JSON.stringify(coldDot.notes),
+  )
+  check(
+    'sql completion: a cold catalogue after a dot still opens the list',
+    coldDot.open === true,
+    String(coldDot.open),
   )
   /* `<= 12` alone passes even when nothing matches, so matching needs content
      assertions: a needle that hits one column, and a word that cannot match. */
@@ -6041,6 +6069,34 @@ if (typeof SqlPanel !== 'function') {
     errorTree && collect(errorTree, (node) => node.props.role === 'option').length === 0,
     errorTree ? String(collect(errorTree, (node) => node.props.role === 'option').length) : 'no tree',
   )
+  /* The server's own sentence, when it sent one. "no such table" and
+     "permission denied" are the same blank column list and completely different
+     next steps, and the note's sentence names only the table — so the detail is
+     the part the reader acts on. It is printed as its own span, and a note
+     without one must not leave an empty span behind. */
+  const whyTree = sqlPaint('suggest error why', {
+    t,
+    sources: shards,
+    statement: 'select * from customer where ',
+    suggestOpen: true,
+    suggestItems: [],
+    suggestNotes: [{ kind: 'error', source: 'shard-a', table: 'customer', detail: 'permission denied for table customer' }],
+  })
+  check(
+    'sql page: a failed read prints the reason the server gave',
+    whyTree && texts(whyTree).includes('permission denied for table customer'),
+    whyTree ? texts(whyTree).join('|') : 'no tree',
+  )
+  check(
+    'sql page: a note with no reason leaves no empty span',
+    errorTree && collect(errorTree, (node) => /dbmcp-sql-suggest-why/.test(String(node.props.className || ''))).length === 0,
+    errorTree ? String(collect(errorTree, (node) => /dbmcp-sql-suggest-why/.test(String(node.props.className || ''))).length) : 'no tree',
+  )
+  check(
+    'sql page: one reason is one span, not one per word',
+    whyTree && collect(whyTree, (node) => /dbmcp-sql-suggest-why/.test(String(node.props.className || ''))).length === 1,
+    whyTree ? String(collect(whyTree, (node) => /dbmcp-sql-suggest-why/.test(String(node.props.className || ''))).length) : 'no tree',
+  )
   const coldTree = sqlPaint('suggest cold', {
     t,
     sources: shards,
@@ -6430,6 +6486,35 @@ check(
     /remember\('sqlStatement'/.test(sqlBody('const acceptSqlSuggestion = (item) => {')),
   '',
 )
+/* The accept has to park the offset it wants, not only compute it. `setSqlCaret`
+ * feeds the suggestion state; the box is moved from a parked offset after the
+ * render that carries the new text. Dropping that line leaves everything
+ * compiling and every other check green, while the caret stays where it was and
+ * the next word typed lands inside the accepted one — which is exactly the bug
+ * this branch exists to fix, so it gets its own assertion instead of riding on
+ * the one above. */
+check(
+  'sql page: an accepted completion parks the offset the box will take',
+  /sqlPendingCaret\.current = start \+ insert\.length/.test(sqlBody('const acceptSqlSuggestion = (item) => {')),
+  sqlBody('const acceptSqlSuggestion = (item) => {').slice(0, 400),
+)
+/* The offset is only ever used if something reads it. Both halves of that path
+ * are asserted by name, because a parked offset nobody applies is dead weight
+ * that reads like a fix. */
+{
+  const panelStart = appSource.indexOf('props.sqlBoxRef')
+  const boxRefInTextarea = /ref: props\.sqlBoxRef/.test(appSource)
+  check(
+    'sql page: the textarea takes the ref it is handed',
+    boxRefInTextarea,
+    boxRefInTextarea ? '' : 'the textarea draws without a ref, so nothing can move its caret',
+  )
+  check(
+    'sql page: the parked offset is applied after the render that carries the text',
+    /sqlApplyCaret\(sqlBoxRef\.current, pending\)/.test(appSource),
+    panelStart < 0 ? 'sqlBoxRef is never passed to the panel' : '',
+  )
+}
 /* Two switches clear the dismissal, and they clear it for different reasons: a
  * keystroke means the reader is asking again, and a caret move means they went
  * back to a place they meant to complete. Losing either leaves the list shut
@@ -6446,6 +6531,67 @@ check(
     'sql page: a caret move un-dismisses the list, and ends the Ctrl+Space override',
     /setSqlSuggestDismissed\(false\)/.test(caretBody) && /setSqlSuggestForced\(false\)/.test(caretBody),
     caretBody.slice(0, 200),
+  )
+}
+
+/* Accepting a completion has to move the caret in the box, not only in the
+ * suggestion state. Type `sel`, accept `select`, press space, and the next word
+ * lands in the middle of the word you just accepted unless the box itself was
+ * moved. The React stub has no textarea, so the rule is exercised as a function
+ * against a recorder that stands in for one — including the boxes it must refuse
+ * to touch. */
+{
+  const { sqlApplyCaret } = mod.__test
+  check('sql page: the caret rule is exported for the tests', typeof sqlApplyCaret === 'function', typeof sqlApplyCaret)
+  const recorder = () => {
+    const calls = []
+    return {
+      calls,
+      focus() {
+        calls.push('focus')
+      },
+      setSelectionRange(start, end) {
+        calls.push(`range:${start}:${end}`)
+      },
+    }
+  }
+  const box = recorder()
+  const applied = typeof sqlApplyCaret === 'function' ? sqlApplyCaret(box, 7) : false
+  check(
+    'sql page: an accepted completion moves the box caret and focuses it',
+    applied === true && box.calls.join(',') === 'focus,range:7:7',
+    box.calls.join(','),
+  )
+  /* Nothing pending is the ordinary state during typing, and a box that has not
+     painted yet is the ordinary state on the first render. Neither may throw, and
+     neither may be reported as applied —the caller drops its pending offset only
+     when it was used, so a false answer here keeps it for the next render. */
+  const quiet = recorder()
+  check(
+    'sql page: no pending caret means no move',
+    sqlApplyCaret(quiet, null) === false && sqlApplyCaret(quiet, undefined) === false && quiet.calls.length === 0,
+    quiet.calls.join(','),
+  )
+  check('sql page: no box means no move and no throw', sqlApplyCaret(null, 4) === false, 'threw or lied')
+  /* A box that only focuses (no selection API at all) must not be reported as
+     having taken the caret, or the pending offset is dropped and the next render
+     never tries again. */
+  const focusOnly = { calls: [], focus() { this.calls.push('focus') } }
+  check(
+    'sql page: a box without a selection API is not reported as moved',
+    sqlApplyCaret(focusOnly, 4) === false && focusOnly.calls.join(',') === 'focus',
+    focusOnly.calls.join(','),
+  )
+  /* The offset comes from a string index, and a negative or non-numeric one would
+     throw inside setSelectionRange on a real textarea. Clamped, not trusted. */
+  const clamped = recorder()
+  sqlApplyCaret(clamped, -3)
+  const odd = recorder()
+  sqlApplyCaret(odd, Number.NaN)
+  check(
+    'sql page: a nonsense offset is clamped instead of thrown',
+    clamped.calls.join(',') === 'focus,range:0:0' && odd.calls.join(',') === 'focus,range:0:0',
+    `${clamped.calls.join(',')} | ${odd.calls.join(',')}`,
   )
 }
 

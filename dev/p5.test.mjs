@@ -1595,6 +1595,35 @@ try {
   const tooMany = await get('/sql/catalog?datasources=' + Array.from({ length: 17 }, (_, at) => `s${at}`).join(','))
   check('sql catalog: seventeen sources is a 400', tooMany.status === 400, String(tooMany.status))
 
+  /* A catalogue file that is there but will not parse is not the same answer as
+     no file at all, and the difference is the reader's: "nothing cached yet"
+     tells them where to go, while an empty list says there is nothing to
+     complete. `readJson` distinguishes the two, so the route has to keep the
+     distinction instead of folding both into `tables: []`. */
+  await writeFile(join(dir, 'catalog', 'broken.json'), '{"tables": {"trunca')
+  const unparsableReply = await get('/sql/catalog?datasources=broken')
+  const unparsable = (unparsableReply.body.sources || {}).broken || {}
+  check(
+    'sql catalog: a file that will not parse is missing, not an empty catalogue',
+    unparsable.missing === true && (unparsable.tables || []).length === 0,
+    JSON.stringify(unparsable),
+  )
+  /* A parse failure in one of a source's several files must not throw away the
+     tables the other files hold: half a catalogue is still a catalogue, and the
+     completion uses it. */
+  await writeFile(join(dir, 'catalog', 'partial.json'), '{"tables": {')
+  await writeFile(
+    join(dir, 'catalog', 'partial__sales.json'),
+    JSON.stringify({ tables: { ledger: { columns: { id: 'bigint' } } } }),
+  )
+  const halfCacheReply = await get('/sql/catalog?datasources=partial')
+  const halfCache = (halfCacheReply.body.sources || {}).partial || {}
+  check(
+    'sql catalog: one unreadable file does not discard the readable ones',
+    halfCache.missing === false && (halfCache.tables || []).map((entry) => entry.name).join(',') === 'ledger',
+    JSON.stringify(halfCache),
+  )
+
   /* The cap is what keeps a 1026-table catalogue from arriving whole on every
      page load; a truncated list must say it is truncated. */
   const wideCatalog = { tables: {} }

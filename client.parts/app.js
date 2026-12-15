@@ -1172,7 +1172,13 @@
               /* A failed refresh with usable columns on disk is not worth a red
                  line: the columns are there, and the reader is mid-sentence. */
               if (disk && Object.keys(disk).length) perSource.push({ id, columns: disk })
-              else notes.push({ kind: 'error', source: id, table: table.name })
+              else
+                notes.push({
+                  kind: 'error',
+                  source: id,
+                  table: table.name,
+                  detail: typeof held.error === 'string' ? held.error : '',
+                })
               continue
             }
             if (held && held.columns) {
@@ -1233,13 +1239,24 @@
           if (rank === null) continue
           push({ kind: 'keyword', name: word, detail: '', insert: word, start: at.start, end: at.end, rank })
         }
+      } else {
+        /* A dot after a name nothing in scope answers. Offering nothing is the
+           right answer — a qualified keyword is not a statement, and a table
+           name after a dot is not a column — but silence reads as a broken
+           list when the reason is a source whose catalogue was never read. So
+           the cold and cut-short notes still come, and only they: a mistyped
+           alias on a warm catalogue stays quiet, because there the reader's
+           word is the thing to fix, not the cache. */
+        for (const id of Object.keys(sourcesOf)) {
+          if (sourcesOf[id] && sourcesOf[id].missing) notes.push({ kind: 'cold', source: id, table: '' })
+          if (sourcesOf[id] && sourcesOf[id].truncated) notes.push({ kind: 'truncated', source: id, table: '' })
+        }
       }
-      /* The same table in two sources is one row that names both, exactly like
+      /* A table in two sources is one row that names both, exactly like
          the merged table's provenance column: the reader should not have to
          guess which shard a column came from, and two identical rows is a list
-         that looks broken. */
-      /* `push` already collapsed a table found in two sources, so the list
-         arrives deduplicated; what is left is naming the sources on each row. */
+         that looks broken. `push` already collapsed the pair, so what is left
+         is naming the sources on each row. */
       const folded = items
       for (const item of folded) {
         if (item.kind !== 'table') continue
@@ -1258,10 +1275,7 @@
           SQL_KIND_ORDER[one.kind] - SQL_KIND_ORDER[other.kind] ||
           (one.name < other.name ? -1 : one.name > other.name ? 1 : 0),
       )
-      const kept = folded.slice(0, SQL_SUGGEST_CAP).map((item) => {
-        const { rank, sources, ...rest } = item
-        return rest
-      })
+      const kept = folded.slice(0, SQL_SUGGEST_CAP).map(({ rank, ...rest }) => rest)
       const word = at.word
       const forced = input && input.forced === true
       const triggered =
@@ -1323,6 +1337,21 @@
       return { columns }
     }
 
+    /* Put the caret where an accepted completion ended, in the box itself.
+       `offset` is `null` when nothing is pending, and the box is whatever the
+       ref holds — `null` before the first paint. Both are ordinary states, so
+       both return quietly; anything else is applied and reported back so the
+       caller can drop its pending offset only once it was used. Feeding it a
+       stub recorder is how this gets tested without a DOM. */
+    function sqlApplyCaret(box, offset) {
+      if (offset === null || offset === undefined) return false
+      if (!box) return false
+      const at = Math.max(0, Number(offset) || 0)
+      if (typeof box.focus === 'function') box.focus()
+      if (typeof box.setSelectionRange === 'function') box.setSelectionRange(at, at)
+      return typeof box.setSelectionRange === 'function'
+    }
+
     /* The candidate list. Presentational like its parent: which candidates
        exist, and which one is highlighted, are both props. It draws three
        kinds of row and only one of them can be chosen — a loading line, a
@@ -1375,6 +1404,11 @@
               'p',
               { key, className: 'dbmcp-hint dbmcp-edge-error dbmcp-sql-suggest-note' },
               fmt(t('sql.suggestError'), { source: String(note.source), table: String(note.table) }),
+              /* Why, when the server said: "no such table" and "permission
+                 denied" are both a blank column list and different things to do
+                 about it. The sentence above names the table; this names the
+                 reason. */
+              note.detail ? h('span', { className: 'dbmcp-sql-suggest-why' }, String(note.detail)) : null,
               h(
                 'button',
                 {
@@ -1754,6 +1788,9 @@
             { className: 'dbmcp-sql-box' },
             h('textarea', {
               className: 'dbmcp-input dbmcp-sql-text',
+              /* The page's ref, passed down: the box has to be reachable from
+                 where an accepted completion is applied. */
+              ref: props.sqlBoxRef || undefined,
               value: statement,
               spellCheck: false,
               placeholder: t('sql.placeholder'),
@@ -4845,6 +4882,15 @@ function groupTables(tables) {
       /* Where the caret is, so the completion can be computed from the same
          render that draws the text. Not persisted: it describes one cursor. */
       const [sqlCaret, setSqlCaret] = React.useState(0)
+      /* The box itself, so an accepted completion can put the caret after the
+         text it inserted. Held here rather than in `SqlPanel` because that
+         component is presentational and owns no refs; it receives this one as a
+         prop. */
+      const sqlBoxRef = React.useRef(null)
+      /* An offset waiting for the render that carries it. A number while an
+         accept is in flight, `null` the rest of the time — so ordinary typing,
+         which also changes the text, never has a caret to apply. */
+      const sqlPendingCaret = React.useRef(null)
       /* Table names, per ticked source, read from the host's cache. Fetched on
          entering the page and whenever the ticks change — never on a keystroke. */
       const [sqlCatalog, setSqlCatalog] = React.useState({ sources: {} })
@@ -7082,10 +7128,29 @@ function groupTables(tables) {
         const insert = String(item.insert || '')
         remember('sqlStatement', setSqlStatement)(sqlStatement.slice(0, start) + insert + sqlStatement.slice(end))
         setSqlCaret(start + insert.length)
+        /* `sqlCaret` is only what the next computation reads. The box's own
+           selection has to be moved for real, or the next character typed lands
+           where the caret used to be — accepting `select` over `sel` and then
+           pressing space gave `sel ect`. A controlled textarea does not adopt a
+           programmatic `value` change's end position, so the offset is parked
+           here and applied after the render that carries the new text. */
+        sqlPendingCaret.current = start + insert.length
         setSqlSuggestIndex(0)
         setSqlSuggestDismissed(false)
         setSqlSuggestForced(false)
       }
+
+      /* Runs after the box has the text the accept produced: the browser has
+         already restored its own selection by then, so this is the moment to
+         overwrite it. Not `useLayoutEffect` — a synchronous pre-paint hook would
+         be the tidier choice in a browser, but it is one more React surface than
+         the panel needs, and the caret is corrected before the next keypress
+         either way. */
+      React.useEffect(() => {
+        const pending = sqlPendingCaret.current
+        if (!sqlApplyCaret(sqlBoxRef.current, pending)) return
+        sqlPendingCaret.current = null
+      }, [sqlStatement])
 
       const retrySqlColumns = (source, table) => {
         const key = String(source) + '\u0000' + String(table)
@@ -11921,6 +11986,7 @@ function groupTables(tables) {
           t,
           sources,
           statement: sqlStatement,
+          sqlBoxRef,
           ticked: sqlTicked,
           rows: sqlRows,
           consent: sqlConsentOn,
@@ -11928,6 +11994,9 @@ function groupTables(tables) {
           result: sqlResult,
           error: sqlError,
           onChange: (text) => {
+            /* Ordinary typing supersedes any offset an accept parked: the
+               reader has already put the caret where they want it. */
+            sqlPendingCaret.current = null
             remember('sqlStatement', setSqlStatement)(text)
             setSqlSuggestForced(false)
             setSqlSuggestDismissed(false)
@@ -11963,6 +12032,9 @@ function groupTables(tables) {
           suggestOpen: sqlSuggestOpen,
           suggestIndex: sqlSuggestAt,
           onCaret: (caret) => {
+            /* A caret the reader placed themselves also supersedes the accept's
+               pending offset, for the same reason. */
+            sqlPendingCaret.current = null
             setSqlCaret(Number(caret) || 0)
             setSqlSuggestDismissed(false)
             /* A caret move ends the Ctrl+Space override as well. Leaving it set
@@ -12691,6 +12763,10 @@ function groupTables(tables) {
            the rules are testable without a browser. */
         sqlCompare,
         sqlVisible,
+        /* Where an accepted completion leaves the caret. The React tests cannot
+           reach a real textarea, so the rule is a function that takes the box it
+           should move and a stub can stand in for it. */
+        sqlApplyCaret,
         /* The five tints a merged row can wear, by source id. */
         sqlSourceTints,
         IdChip,

@@ -5379,8 +5379,15 @@ export function createHost(options = {}) {
           return left < right ? -1 : left > right ? 1 : 0;
         });
       const byName = new Map();
+      /* A file that is there and cannot be read is not the same answer as no
+         file at all: it means "nothing is known", and calling it an empty
+         catalogue would leave the reader with no completion, no cold note and no
+         retry — the silent nothing this route exists to avoid. `readJson` says
+         which happened, so the difference can be kept. */
+      let unreadable = false;
       for (const name of own) {
         const read = await readJson(join(catalogDir, name));
+        if (read.error) unreadable = true;
         const tables = cleanRecord(cleanRecord(read.value).tables);
         for (const [table, entry] of Object.entries(tables)) {
           const columns = cleanRecord(cleanRecord(entry).columns);
@@ -5400,7 +5407,11 @@ export function createHost(options = {}) {
            every page load, but a cut list that does not say it is cut reads as
            the whole list. */
         truncated: all.length > CATALOG_TABLE_CAP,
-        missing: own.length === 0,
+        /* `missing` is "nothing is known about this source's tables", which is
+           true both when no file was ever written and when the only file there
+           could not be read. Both leave the reader needing the same instruction,
+           so both are answered the same way. */
+        missing: own.length === 0 || (all.length === 0 && unreadable),
       };
     }
     return { sources };
