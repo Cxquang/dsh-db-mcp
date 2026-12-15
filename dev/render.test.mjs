@@ -6360,13 +6360,11 @@ if (typeof SqlPanel !== 'function') {
     )
   }
   /* A list can be open with only notes in it — a loading or failed read has no
-     candidate to accept. The guard is the exact statement below; no other branch
-     in the handler spells `length === 0`, so deleting it fails this even if the
-     rest of the handler still compiles. */
-  /* The guard by behaviour: with no candidates the arrows, Enter and Tab must
-     not be taken from the multi-line box, while Escape still dismisses. The
-     check above reads the handler's source for the guard; this one presses the
-     keys, so the guard cannot be deleted while the words stay. */
+     candidate to accept. With no candidates the arrows, Enter and Tab must not
+     be taken from the multi-line box, while Escape still dismisses. Pressing the
+     keys is the whole check: an earlier version of this also grepped the
+     handler's source for the guard, which proved only that the words were still
+     there, and was removed once this one covered it. */
   {
     let dismissed = 0
     let accepted = 0
