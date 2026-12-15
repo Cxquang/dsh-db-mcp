@@ -469,13 +469,13 @@ would not reach; finishing the statement closes it.
 
 A table whose columns cannot be read says so in the list and offers a retry; the note
 names the source it is asking about, though the button itself just says retry. A source
-with nothing cached says that instead and points at the place that fills the cache —
-opening that source's **Structure** view (or **Refresh directory** on the Share page)
-reads its tables and keeps them. Neither is an empty list, because an empty list says
-"there is nothing to complete", which would be a different and wrong answer. A source
-with more tables than completion covers says how far it got rather than quietly
-stopping. The first two notes come with a retry, and retries are buttons: a reader
-driving the page from the keyboard cannot take them.
+with nothing cached is read by the page itself: ticking it starts one metadata read of
+its tables, the list says while that read is in flight, and the table names appear when
+it lands. If the read fails the note says why and offers a retry. None of these is an
+empty list, because an empty list says "there is nothing to complete", which would be a
+different and wrong answer. A source with more tables than completion covers says how
+far it got rather than quietly stopping. The failed-read notes come with a retry, and
+retries are buttons: a reader driving the page from the keyboard cannot take them.
 
 ## The relations page
 

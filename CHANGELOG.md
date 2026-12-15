@@ -32,11 +32,13 @@ report of each version in more detail.
   it never covers the line being typed, and one table held by two sources is one
   row naming both — the same shape the merged table's provenance column has.
   A table whose columns cannot be read says so and offers a retry naming its
-  source in the note; a source with nothing cached says that and points at the
-  place that fills the cache — that source's **Structure** view; a source with
-  more tables than the list covers says how far it got. None of the three is an
-  empty list, which would read as "there is nothing to complete" — a different
-  and wrong answer. (`client.parts/app.js`, `client.parts/dict.js`,
+  source in the note. A source with nothing cached is read by the page itself:
+  ticking it starts one metadata read of its tables through the schema route
+  (the same `list_tables` the Structure view calls, so it writes the cache back),
+  the list says while that read is in flight, and a failure says why and offers
+  a retry instead of pointing at another page. A source with more tables than the
+  list covers says how far it got. None of these is an empty list, which would
+  read as "there is nothing to complete" — a different and wrong answer. (`client.parts/app.js`, `client.parts/dict.js`,
   `dev/render.test.mjs`.)
 
 ### Changed

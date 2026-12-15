@@ -1140,6 +1140,16 @@
        table the catalogue has never heard of. */
     const SQL_SUGGEST_CAP = 12
     const SQL_KIND_ORDER = { column: 0, table: 1, keyword: 2 }
+
+    /* The note a source with nothing cached adds to the list. The page fills a
+       cold source itself, so the list has two cold-side states: one that says
+       the read is in flight, and one that carries the reason it failed. */
+    function sqlMissingNote(entry, id) {
+      if (!entry || entry.missing !== true) return null
+      if (entry.filling === true) return { kind: 'filling', source: id, table: '' }
+      return { kind: 'cold', source: id, table: '', detail: typeof entry.error === 'string' ? entry.error : '' }
+    }
+
     function sqlSuggest(input) {
       const text = String((input && input.text) || '')
       const caret = Math.max(0, Math.min(text.length, Number(input && input.caret) || 0))
@@ -1239,7 +1249,8 @@
             if (rank === null) continue
             push({ kind: 'table', name, detail: '', insert: name, start: at.start, end: at.end, rank })
           }
-          if (sourcesOf[id] && sourcesOf[id].missing) notes.push({ kind: 'cold', source: id, table: '' })
+          const coldNote = sqlMissingNote(sourcesOf[id], id)
+          if (coldNote) notes.push(coldNote)
           if (sourcesOf[id] && sourcesOf[id].truncated) notes.push({ kind: 'truncated', source: id, table: '' })
         }
         for (const word of SQL_KEYWORDS) {
@@ -1256,7 +1267,8 @@
            alias on a warm catalogue stays quiet, because there the reader's
            word is the thing to fix, not the cache. */
         for (const id of Object.keys(sourcesOf)) {
-          if (sourcesOf[id] && sourcesOf[id].missing) notes.push({ kind: 'cold', source: id, table: '' })
+          const coldNote = sqlMissingNote(sourcesOf[id], id)
+          if (coldNote) notes.push(coldNote)
           if (sourcesOf[id] && sourcesOf[id].truncated) notes.push({ kind: 'truncated', source: id, table: '' })
         }
       }
@@ -1304,7 +1316,12 @@
       const held = sources && typeof sources === 'object' ? sources : {}
       return list.filter((id) => {
         const entry = held[id]
-        return !entry || entry.missing === true
+        if (!entry) return true
+        /* A fill in flight, or a fill that failed, is the page's own business:
+           asking again on the next render would mean one request per frame for
+           a source that cannot answer. A failure is retried by its button,
+           which drops the entry. */
+        return entry.missing === true && entry.filling !== true && !entry.error
       })
     }
 
@@ -1357,6 +1374,26 @@
       return '/schema?datasource=' + encodeURIComponent(String(source)) + '&table=' + encodeURIComponent(String(table))
     }
 
+    /* The route that fills a cold source's table names. It is the Structure
+       view's own list_tables call, which is what writes the catalog cache
+       back; 2000 is the Host's table cap, so the fill covers every name the
+       completion could ever show. */
+    function sqlCatalogFillPath(id) {
+      return '/schema?datasource=' + encodeURIComponent(String(id)) + '&limit=2000'
+    }
+
+    /* `/schema` answers 200 for a source it could not list (`ok: false`), the
+       same way a describe does, so the rule lives here: an empty reply or one
+       that did not say `ok: true` is a failure, and a failure keeps the
+       server's own envelope so the note can say why. An `ok: true` with an
+       empty table list is a real answer — a source can have no tables. */
+    function sqlCatalogFillRead(payload) {
+      if (!payload || typeof payload !== 'object') return { error: true }
+      if (payload.ok === false) return { error: payload.error || true }
+      if (payload.ok !== true) return { error: true }
+      return { ok: true }
+    }
+
     /* The four transitions of the completion's cache. Each is a function so the
        rules can be exercised without a browser: a read is opened at most once
        per table, a failure replaces nothing but error (a stale column list kept
@@ -1379,6 +1416,30 @@
     function sqlCatalogFailed(current, wanted) {
       const next = { ...((current && current.sources) || {}) }
       for (const id of Array.isArray(wanted) ? wanted : []) if (!next[id]) next[id] = { tables: [], truncated: false, missing: true }
+      return { sources: next }
+    }
+
+    /* Marking a fill in flight drops any stale failure, so the list says
+       "reading" rather than repeating what went wrong last time. A source
+       that was never asked starts from the empty missing entry. */
+    function sqlCatalogFilling(current, ids) {
+      const next = { ...((current && current.sources) || {}) }
+      for (const id of Array.isArray(ids) ? ids : []) {
+        const held = next[id] && typeof next[id] === 'object' ? next[id] : { tables: [], truncated: false, missing: true }
+        const { error: _dropped, ...rest } = held
+        next[id] = { ...rest, filling: true }
+      }
+      return { sources: next }
+    }
+
+    /* A fill that failed keeps the source cold — it still has no names to
+       offer — and carries the reason the note prints. The entry stays out of
+       `sqlCatalogWanted` until the reader presses retry. */
+    function sqlCatalogFillFailed(current, ids, text) {
+      const next = { ...((current && current.sources) || {}) }
+      for (const id of Array.isArray(ids) ? ids : []) {
+        next[id] = { tables: [], truncated: false, missing: true, error: String(text || '') }
+      }
       return { sources: next }
     }
 
@@ -1472,6 +1533,11 @@
               'p',
               { key, className: 'dbmcp-hint dbmcp-sql-suggest-note' },
               fmt(t('sql.suggestCold'), { source: String(note.source) }),
+              /* Why the fill failed, when the page knows: "connection timed
+                 out" and "permission denied" are the same missing list and
+                 different things to do about it. Same span the column note
+                 uses, so the two reasons read alike. */
+              note.detail ? h('span', { className: 'dbmcp-sql-suggest-why' }, String(note.detail)) : null,
               h(
                 'button',
                 {
@@ -1484,6 +1550,15 @@
                 },
                 t('sql.suggestRetry'),
               ),
+            )
+          /* A source the page is filling right now. No button: the read is
+             already in flight, and a retry pressed now would be a second read
+             for the same answer. */
+          if (note.kind === 'filling')
+            return h(
+              'p',
+              { key, className: 'dbmcp-hint dbmcp-sql-suggest-note' },
+              fmt(t('sql.suggestFilling'), { source: String(note.source) }),
             )
           if (note.kind === 'truncated')
             return h(
@@ -7043,17 +7118,65 @@ function groupTables(tables) {
         try {
           const payload = await apiGet(sqlCatalogPath(wanted))
           const got = (payload && payload.sources) || {}
-          setSqlCatalog((current) => ({ sources: { ...(current.sources || {}), ...got } }))
+          /* A source whose cache is empty is read by the page itself, not
+             left as advice to go open its Structure view. The in-flight mark
+             goes in the same update as the answer, or the effect would see a
+             fresh `missing` for one frame and start a second read. */
+          const cold = wanted.filter(
+            (id) => got[id] && got[id].missing === true && got[id].filling !== true && !got[id].error,
+          )
+          setSqlCatalog((current) => {
+            const merged = { sources: { ...(current.sources || {}), ...got } }
+            return cold.length ? sqlCatalogFilling(merged, cold) : merged
+          })
+          if (cold.length) void fillSqlCatalog(cold)
         } catch {
           /* A page that cannot read the cache still runs statements. What is
              written down here is the honest answer — this source has no table
              names to offer — and it is also the thing that stops the effect
              from asking again on every render. The note that carries it holds
-             a retry, because the advice it gives ("open the data sources page
-             once") fills the cache on disk and a retry is then the only way to
-             see it without reloading the page. */
+             a retry, and the retry drops the entry so the read is attempted
+             again. */
           setSqlCatalog((current) => sqlCatalogFailed(current, wanted))
         }
+      }
+
+      /* One metadata read per cold source, through the route the Structure view
+         already uses: `list_tables` is what writes the catalog cache back, so
+         the fill ends where the cache lives. The reply is not trusted to be the
+         final shape — the catalog route is re-read for the canonical entry
+         (merged per-schema files, columns, `truncated`), and if it still says
+         `missing` the write-back did not happen, which is a failure worth a
+         retry rather than a spinner that never stops. */
+      const fillSqlCatalog = async (ids) => {
+        const wanted = Array.isArray(ids) ? ids.filter(Boolean) : []
+        if (!wanted.length) return
+        setSqlCatalog((current) => sqlCatalogFilling(current, wanted))
+        await Promise.all(
+          wanted.map(async (id) => {
+            const fallback = fmt(t('sql.suggestCold'), { source: id })
+            try {
+              const reply = await apiGet(sqlCatalogFillPath(id))
+              const read = sqlCatalogFillRead(reply)
+              if (read.error) {
+                const text = failureText(t, read.error === true ? {} : read.error, fallback)
+                setSqlCatalog((current) => sqlCatalogFillFailed(current, [id], text))
+                return
+              }
+              const back = await apiGet(sqlCatalogPath([id]))
+              const got = (back && back.sources && back.sources[id]) || null
+              if (!got || got.missing === true) {
+                setSqlCatalog((current) => sqlCatalogFillFailed(current, [id], fallback))
+                return
+              }
+              setSqlCatalog((current) => ({ sources: { ...(current.sources || {}), [id]: got } }))
+            } catch (error) {
+              const body = (error && error.payload) || {}
+              const text = failureText(t, body.error || body, body.message || (error && error.message) || fallback)
+              setSqlCatalog((current) => sqlCatalogFillFailed(current, [id], text))
+            }
+          }),
+        )
       }
 
       /* Dropping the entry puts the id back among the missing, and bumping the
@@ -12800,11 +12923,15 @@ function groupTables(tables) {
         sqlNeedsUnique,
         sqlColumnRead,
         sqlCatalogPath,
+        sqlCatalogFillPath,
+        sqlCatalogFillRead,
         sqlColumnPath,
         sqlColumnsOpening,
         sqlColumnError,
         sqlColumnLoaded,
         sqlCatalogFailed,
+        sqlCatalogFilling,
+        sqlCatalogFillFailed,
         SQL_KEYWORDS,
         /* The merged table's ordering and its filtered view — pure functions, so
            the rules are testable without a browser. */

@@ -5558,6 +5558,55 @@ if (typeof SqlPanel !== 'function') {
     coldTables.notes.some((note) => note.kind === 'cold' && note.source === 'shard-a'),
     JSON.stringify(coldTables.notes),
   )
+  /* A cold catalogue is read by the page on its own now, so the list has two
+     cold-side states: one that says a read is in flight, and one that carries
+     the reason it failed. Both branches of `sqlSuggest` — the bare trailing
+     word and the unresolved qualifier after a dot — have to carry them. */
+  const fillingDot = sqlSuggest({
+    text: unresolvedText,
+    caret: 37,
+    catalog: { sources: { 'shard-a': { tables: [], missing: true, filling: true, truncated: false } } },
+    columns: {},
+  })
+  check(
+    'sql completion: a source being filled says so after a dot',
+    fillingDot.notes.some((note) => note.kind === 'filling' && note.source === 'shard-a') &&
+      !fillingDot.notes.some((note) => note.kind === 'cold'),
+    JSON.stringify(fillingDot.notes),
+  )
+  const fillingTables = sqlSuggest({
+    text: 'select * from ',
+    caret: 14,
+    catalog: { sources: { 'shard-a': { tables: [], missing: true, filling: true, truncated: false } } },
+    columns: {},
+  })
+  check(
+    'sql completion: a source being filled says so with no qualifier too',
+    fillingTables.notes.some((note) => note.kind === 'filling' && note.source === 'shard-a'),
+    JSON.stringify(fillingTables.notes),
+  )
+  const failedCold = sqlSuggest({
+    text: 'select * from ',
+    caret: 14,
+    catalog: { sources: { 'shard-a': { tables: [], missing: true, error: 'connection timed out', truncated: false } } },
+    columns: {},
+  })
+  check(
+    'sql completion: a failed fill is a cold note carrying the reason',
+    failedCold.notes.some((note) => note.kind === 'cold' && note.source === 'shard-a' && note.detail === 'connection timed out'),
+    JSON.stringify(failedCold.notes),
+  )
+  const failedColdDot = sqlSuggest({
+    text: unresolvedText,
+    caret: 37,
+    catalog: { sources: { 'shard-a': { tables: [], missing: true, error: 'timeout', truncated: false } } },
+    columns: {},
+  })
+  check(
+    'sql completion: a failed fill after a dot carries the reason too',
+    failedColdDot.notes.some((note) => note.kind === 'cold' && note.detail === 'timeout'),
+    JSON.stringify(failedColdDot.notes),
+  )
   /* `<= 12` alone passes even when nothing matches, so matching needs content
      assertions: a needle that hits one column, and a word that cannot match. */
   const matching = sqlSuggest({ text: 'select * from stock_move where i', caret: 32, catalog: suggestCatalog, columns: {} })
@@ -6261,6 +6310,71 @@ if (typeof SqlPanel !== 'function') {
       retryTree && collect(retryTree, (node) => node.props.role === 'option').length === 1,
     )
   }
+  /* The page fills a cold source itself now, so the cold note is the failure
+     path: it carries the reason the read failed when there is one, it never
+     tells the reader to go open another page, and the in-flight state is its
+     own note without a retry. */
+  {
+    const whyTree = sqlPaint('suggest cold why', {
+      t,
+      sources: shards,
+      statement: 'sel',
+      suggestOpen: true,
+      suggestItems: [{ kind: 'keyword', name: 'select', detail: '', insert: 'select', start: 0, end: 3 }],
+      suggestNotes: [{ kind: 'cold', source: 'shard-b', table: '', detail: 'connection timed out after 10s' }],
+    })
+    check(
+      'sql page: a failed fill prints the reason the server gave',
+      whyTree && texts(whyTree).includes('connection timed out after 10s'),
+      whyTree ? texts(whyTree).join('|') : 'no tree',
+    )
+    check(
+      'sql page: a failed fill reason is one span',
+      whyTree && collect(whyTree, (node) => /dbmcp-sql-suggest-why/.test(String(node.props.className || ''))).length === 1,
+      whyTree ? String(collect(whyTree, (node) => /dbmcp-sql-suggest-why/.test(String(node.props.className || ''))).length) : 'no tree',
+    )
+    check(
+      'sql page: the cold note no longer points at the Structure view',
+      whyTree && !/Structure|结构|Structure view once/.test(texts(whyTree).join('|')),
+      whyTree ? texts(whyTree).join('|') : 'no tree',
+    )
+    const fillingTree = sqlPaint('suggest filling', {
+      t,
+      sources: shards,
+      statement: 'sel',
+      suggestOpen: true,
+      suggestItems: [{ kind: 'keyword', name: 'select', detail: '', insert: 'select', start: 0, end: 3 }],
+      suggestNotes: [{ kind: 'filling', source: 'shard-b', table: '' }],
+    })
+    check(
+      'sql page: a source being filled says so',
+      fillingTree && texts(fillingTree).includes('sql.suggestFilling'),
+      fillingTree ? texts(fillingTree).join('|') : 'no tree',
+    )
+    check(
+      'sql page: a source being filled offers no retry',
+      fillingTree && collect(fillingTree, (node) => node.type === 'button' && texts(node).includes('sql.suggestRetry')).length === 0,
+      fillingTree ? texts(fillingTree).join('|') : 'no tree',
+    )
+    check(
+      'sql page: a filling note is not a candidate either',
+      fillingTree && collect(fillingTree, (node) => node.props.role === 'option').length === 1,
+      fillingTree ? String(collect(fillingTree, (node) => node.props.role === 'option').length) : 'no tree',
+    )
+    const bareCold = sqlPaint('suggest cold bare', {
+      t,
+      sources: shards,
+      statement: 'sel',
+      suggestOpen: true,
+      suggestItems: [{ kind: 'keyword', name: 'select', detail: '', insert: 'select', start: 0, end: 3 }],
+      suggestNotes: [{ kind: 'cold', source: 'shard-b', table: '' }],
+    })
+    check(
+      'sql page: a cold note with no reason leaves no empty span',
+      bareCold && collect(bareCold, (node) => /dbmcp-sql-suggest-why/.test(String(node.props.className || ''))).length === 0,
+      bareCold ? String(collect(bareCold, (node) => /dbmcp-sql-suggest-why/.test(String(node.props.className || ''))).length) : 'no tree',
+    )
+  }
   /* The one tree that holds a candidate and a note at once: the note must not
      be an option, or the arrows would step onto a line that cannot be taken. */
   check(
@@ -6521,6 +6635,19 @@ if (typeof SqlPanel !== 'function') {
 check(
   'sql page: the page asks the host for the ticked sources’ table names',
   /apiGet\(sqlCatalogPath\(wanted\)\)/.test(appSource) && /sqlCatalogFailed\(current, wanted\)/.test(appSource),
+  '',
+)
+check(
+  'sql page: a cold source is filled by the page through the schema route and read back',
+  /apiGet\(sqlCatalogFillPath\(/.test(appSource) &&
+    /sqlCatalogFillRead\(/.test(appSource) &&
+    /sqlCatalogFillFailed\(/.test(appSource) &&
+    /sqlCatalogFilling\(/.test(appSource),
+  '',
+)
+check(
+  'sql page: a fill marks its source in flight before asking',
+  /const fillSqlCatalog = async \(ids\) => \{[\s\S]*setSqlCatalog\(\(current\) => sqlCatalogFilling\(current, wanted\)\)[\s\S]*apiGet\(sqlCatalogFillPath\(/.test(appSource),
   '',
 )
 check(
@@ -6876,6 +7003,20 @@ check(
     JSON.stringify(sqlCatalogWanted(['one'], { one: { tables: [] } })),
   )
   check(
+    'sql page: a source whose fill is in flight is not asked again',
+    sqlCatalogWanted(['one'], { one: { tables: [], truncated: false, missing: true, filling: true } }).length === 0,
+    JSON.stringify(sqlCatalogWanted(['one'], { one: { tables: [], truncated: false, missing: true, filling: true } })),
+  )
+  check(
+    'sql page: a source whose fill failed is not asked again on its own',
+    sqlCatalogWanted(['one'], { one: { tables: [], truncated: false, missing: true, error: 'timeout' } }).length === 0,
+    JSON.stringify(sqlCatalogWanted(['one'], { one: { tables: [], truncated: false, missing: true, error: 'timeout' } })),
+  )
+  check(
+    'sql page: a fresh missing source is still wanted',
+    sqlCatalogWanted(['one'], { one: { tables: [], truncated: false, missing: true } }).join(',') === 'one',
+  )
+  check(
     'sql page: one table under two aliases is one column read',
     sqlNeedsUnique([
       { source: 'one', table: 'stock_move' },
@@ -6985,11 +7126,71 @@ check(
    be exercised without a browser — each of these checks failed on the mutant
    that removed the rule. */
 {
-  const { sqlCatalogPath, sqlColumnPath, sqlColumnsOpening, sqlColumnError, sqlColumnLoaded, sqlCatalogFailed } = mod.__test
+  const {
+    sqlCatalogPath,
+    sqlCatalogFillPath,
+    sqlCatalogFillRead,
+    sqlCatalogFilling,
+    sqlCatalogFillFailed,
+    sqlColumnPath,
+    sqlColumnsOpening,
+    sqlColumnError,
+    sqlColumnLoaded,
+    sqlCatalogFailed,
+  } = mod.__test
   check(
     'sql page: the catalog path encodes every id and joins them with commas',
     sqlCatalogPath(['shard a', 'b&c']) === '/sql/catalog?datasources=shard%20a,b%26c',
     sqlCatalogPath(['shard a', 'b&c']),
+  )
+  check(
+    'sql page: the fill path encodes the source and asks for the catalogue cap',
+    sqlCatalogFillPath('shard a') === '/schema?datasource=shard%20a&limit=2000',
+    sqlCatalogFillPath('shard a'),
+  )
+  check('sql page: a fill with no reply is an error', sqlCatalogFillRead(null).error === true && sqlCatalogFillRead(undefined).error === true)
+  check(
+    'sql page: a fill with ok:false keeps what the server said',
+    (() => {
+      const sent = { code: 'infra_error', message: 'connection timed out after 10s' }
+      const read = sqlCatalogFillRead({ ok: false, error: sent })
+      return read.error === sent
+    })(),
+    JSON.stringify(sqlCatalogFillRead({ ok: false, error: { code: 'x' } })),
+  )
+  check(
+    'sql page: a fill that answers ok:true is a success even with no tables',
+    sqlCatalogFillRead({ ok: true, datasource: 'one', tables: [], schemas: [], truncated: false }).ok === true,
+    JSON.stringify(sqlCatalogFillRead({ ok: true, tables: [] })),
+  )
+  check('sql page: a reply without ok:true is an error', sqlCatalogFillRead({ tables: [] }).error === true)
+  const fillingState = sqlCatalogFilling(
+    { sources: { one: { tables: [{ name: 't' }], truncated: true, missing: true, error: 'old' } } },
+    ['one', 'two'],
+  )
+  check(
+    'sql page: marking a fill keeps what was cached and drops the old failure',
+    fillingState.sources.one.filling === true &&
+      fillingState.sources.one.error === undefined &&
+      fillingState.sources.one.tables.length === 1 &&
+      fillingState.sources.one.truncated === true &&
+      fillingState.sources.two.filling === true &&
+      fillingState.sources.two.missing === true,
+    JSON.stringify(fillingState),
+  )
+  const fillFailedState = sqlCatalogFillFailed(
+    { sources: { one: { tables: [{ name: 't' }], truncated: true, missing: true, filling: true } } },
+    ['one'],
+    'timeout',
+  )
+  check(
+    'sql page: a failed fill is a cold note with a reason and no in-flight flag',
+    fillFailedState.sources.one.error === 'timeout' &&
+      fillFailedState.sources.one.missing === true &&
+      fillFailedState.sources.one.tables.length === 0 &&
+      fillFailedState.sources.one.truncated === false &&
+      fillFailedState.sources.one.filling === undefined,
+    JSON.stringify(fillFailedState),
   )
   check(
     'sql page: the column path encodes the source and the table',
