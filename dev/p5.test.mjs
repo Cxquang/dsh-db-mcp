@@ -1538,9 +1538,9 @@ try {
       savedAt: '2026-12-01T00:00:00.000Z',
     }),
   )
-  /* A second file for the same source is what a schema-wide listing writes. The
-     two must merge: a reader who typed `customer` does not care which file it
-     came from. */
+  /* A second file for the same source is what a schema-wide listing writes.
+     Its tables belong to that schema: `customer` there is `sales.customer`, a
+     different table from the plain file's bare `customer`. */
   await writeFile(
     join(dir, 'catalog', 'alpha__sales.json'),
     JSON.stringify({
@@ -1550,9 +1550,9 @@ try {
       },
     }),
   )
-  /* The named schema file is read first and its answer wins a disagreement;
-     the plain file only fills the gaps. Without this, a stale column type in
-     the plain file would show up in completion over the schema file's answer. */
+  /* A cached key is the table's schema-qualified name, so `t` in the plain
+     file and `t` in the named schema file are two different tables: sales.t
+     and t. The named one takes the schema from its file name. */
   await writeFile(
     join(dir, 'catalog', 'gamma.json'),
     JSON.stringify({ tables: { t: { columns: { id: 'bigint', plain_only: 'text' } } } }),
@@ -1563,32 +1563,67 @@ try {
   )
   const gammaReply = await get('/sql/catalog?datasources=gamma')
   const gamma = (gammaReply.body.sources || {}).gamma || {}
-  const gammaRow = (gamma.tables || []).find((entry) => entry.name === 't') || {}
+  const gammaSalesRow = (gamma.tables || []).find((entry) => entry.name === 'sales.t') || {}
+  const gammaPlainRow = (gamma.tables || []).find((entry) => entry.name === 't') || {}
   check(
-    'sql catalog: the named schema file wins a column disagreement and the plain file fills gaps',
-    gammaRow.columns &&
-      gammaRow.columns.id === 'int' &&
-      gammaRow.columns.plain_only === 'text' &&
-      gammaRow.columns.named_only === 'text',
-    JSON.stringify(gammaRow.columns),
+    'sql catalog: a bare key in a schema file is qualified by that file, the plain file stays plain',
+    gammaSalesRow.columns &&
+      gammaSalesRow.columns.id === 'int' &&
+      gammaSalesRow.columns.named_only === 'text' &&
+      gammaSalesRow.columns.plain_only === undefined &&
+      gammaPlainRow.columns &&
+      gammaPlainRow.columns.id === 'bigint' &&
+      gammaPlainRow.columns.plain_only === 'text' &&
+      gammaPlainRow.columns.named_only === undefined,
+    JSON.stringify({ sales: gammaSalesRow.columns, plain: gammaPlainRow.columns }),
   )
 
   const catalog = await get('/sql/catalog?datasources=alpha,beta')
   check('sql catalog: the route answers', catalog.status === 200 && catalog.body.ok === true, String(catalog.status))
   const alpha = (catalog.body.sources || {}).alpha || {}
   check(
-    'sql catalog: both files of one source merge into one list',
-    alpha.tables && alpha.tables.map((entry) => entry.name).join(',') === 'customer,invoice,orders',
+    'sql catalog: the plain file stays bare and the schema file carries its schema',
+    alpha.tables && alpha.tables.map((entry) => entry.name).join(',') === 'customer,orders,sales.customer,sales.invoice',
     JSON.stringify((alpha.tables || []).map((entry) => entry.name)),
   )
   const customerRow = (alpha.tables || []).find((entry) => entry.name === 'customer') || {}
+  const salesCustomerRow = (alpha.tables || []).find((entry) => entry.name === 'sales.customer') || {}
   check(
-    'sql catalog: a column known to either file survives',
+    'sql catalog: same-name tables of two schemas keep their own columns',
     customerRow.columns &&
       customerRow.columns.id === 'bigint' &&
-      customerRow.columns.region === 'text' &&
-      customerRow.columns.name === 'text',
-    JSON.stringify(customerRow.columns),
+      customerRow.columns.name === 'text' &&
+      customerRow.columns.region === undefined &&
+      salesCustomerRow.columns &&
+      salesCustomerRow.columns.id === 'bigint' &&
+      salesCustomerRow.columns.region === 'text' &&
+      salesCustomerRow.columns.name === undefined,
+    JSON.stringify({ plain: customerRow.columns, sales: salesCustomerRow.columns }),
+  )
+  /* Both ways a file can say which schema it belongs to: the `${id}__sales`
+     file name, and the document's own `schema`. A key that already carries its
+     schema must not be qualified twice. */
+  await writeFile(
+    join(dir, 'catalog', 'omega.json'),
+    JSON.stringify({
+      schema: 'sales',
+      tables: {
+        'sales.invoice': { columns: { id: 'bigint' } },
+        ledger: { columns: { id: 'bigint' } },
+      },
+    }),
+  )
+  await writeFile(
+    join(dir, 'catalog', 'omega__sales.json'),
+    JSON.stringify({ tables: { 'sales.customer': { columns: { id: 'bigint', tier: 'text' } } } }),
+  )
+  const omegaReply = await get('/sql/catalog?datasources=omega')
+  const omega = (omegaReply.body.sources || {}).omega || {}
+  check(
+    'sql catalog: a qualified key keeps its spelling; a bare one in a schema file is qualified once',
+    omega.tables &&
+      omega.tables.map((entry) => entry.name).join(',') === 'sales.customer,sales.invoice,sales.ledger',
+    JSON.stringify((omega.tables || []).map((entry) => entry.name)),
   )
   const beta = (catalog.body.sources || {}).beta || {}
   check('sql catalog: a source with no cache says so', beta.missing === true && (beta.tables || []).length === 0, JSON.stringify(beta))
@@ -1602,7 +1637,7 @@ try {
   const directRead = typeof readCatalog === 'function' ? await readCatalog(['alpha']) : { sources: {} }
   check(
     'sql catalog: the function answers the shape the route serves',
-    ((directRead.sources || {}).alpha?.tables || []).length === 3,
+    ((directRead.sources || {}).alpha?.tables || []).length === 4,
     JSON.stringify((directRead.sources || {}).alpha?.tables),
   )
 
@@ -1642,7 +1677,7 @@ try {
   const halfCache = (halfCacheReply.body.sources || {}).partial || {}
   check(
     'sql catalog: one unreadable file does not discard the readable ones',
-    halfCache.missing === false && (halfCache.tables || []).map((entry) => entry.name).join(',') === 'ledger',
+    halfCache.missing === false && (halfCache.tables || []).map((entry) => entry.name).join(',') === 'sales.ledger',
     JSON.stringify(halfCache),
   )
 

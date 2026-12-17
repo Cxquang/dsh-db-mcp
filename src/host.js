@@ -5388,14 +5388,25 @@ export function createHost(options = {}) {
       for (const name of own) {
         const read = await readJson(join(catalogDir, name));
         if (read.error) unreadable = true;
-        const tables = cleanRecord(cleanRecord(read.value).tables);
+        const doc = cleanRecord(read.value);
+        const tables = cleanRecord(doc.tables);
+        /* The schema a file's tables belong to: the document's own word when it
+           has one, otherwise the suffix of its name (`<id>__<schema>.json`).
+           Tables written before a key carried its schema are bare inside such a
+           file; qualifying them here makes an old cache read like a new one. A
+           key that already says which schema it belongs to keeps its spelling. */
+        const fileSchema =
+          name === plain
+            ? (typeof doc.schema === "string" ? doc.schema : "")
+            : name.slice(id.length + 2, name.length - ".json".length);
         for (const [table, entry] of Object.entries(tables)) {
           const columns = cleanRecord(cleanRecord(entry).columns);
           /* the columns already held are spread second, so the first file to
              mention a table wins a disagreement about one of its columns. Only
              names and types travel: `readAt` is freshness, and completion has no
              use for it. */
-          byName.set(table, { ...columns, ...(byName.get(table) || {}) });
+          const key = fileSchema && !table.startsWith(`${fileSchema}.`) ? `${fileSchema}.${table}` : table;
+          byName.set(key, { ...columns, ...(byName.get(key) || {}) });
         }
       }
       const all = [...byName.keys()].sort();

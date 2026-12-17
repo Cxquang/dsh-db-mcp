@@ -365,6 +365,46 @@ def write_document(path, document: dict) -> None:
             raise
 
 
+def catalog_key(schema: str | None, table: str, kind: str | None = None) -> str:
+    """The key one table is cached under.
+
+    The schema is part of the key: ``sales.orders`` and ``archive.orders`` are
+    two different tables, and a cache that stored both as ``orders`` let the
+    second overwrite the first. SQLite lists its tables under the pseudo-schema
+    ``main``; that is not a qualifier a statement can use, so SQLite keeps plain
+    names. A name that already carries its owner is kept as it is.
+    """
+    name = str(table or "").strip()
+    owner = str(schema or "").strip()
+    if not name or not owner or kind == "sqlite":
+        return name
+    if name.startswith(owner + "."):
+        return name
+    return f"{owner}.{name}"
+
+
+def bare_table(key: str) -> str:
+    """The table part of a cached key; a plain name is its own bare name."""
+    text = str(key or "")
+    if "." not in text:
+        return text
+    return text.rsplit(".", 1)[-1]
+
+
+def entry_key(tables: dict, name: str) -> str:
+    """The key an existing entry for ``name`` lives under, or ``name`` itself.
+
+    A bare name resolves to the one schema-qualified entry with that table part,
+    so a reader that only knows the bare name (the bundle refresh) updates that
+    entry instead of creating a second, unqualified copy beside it.
+    """
+    if isinstance(tables.get(name), dict):
+        return name
+    wanted = str(name or "").casefold()
+    same = [key for key, entry in tables.items() if isinstance(entry, dict) and bare_table(str(key)).casefold() == wanted]
+    return same[0] if len(same) == 1 else name
+
+
 def catalog_path(profile: dict, schema: str | None = None) -> Path:
     """Where one datasource's cached directory lives.
 
@@ -469,10 +509,11 @@ def save_catalog(profile: dict, catalog: dict, schema: str | None = None, read=(
             name, columns = str(item), None
         if not name:
             continue
-        entry = tables.get(name)
+        key = entry_key(tables, name)
+        entry = tables.get(key)
         if not isinstance(entry, dict):
             entry = {}
-            tables[name] = entry
+            tables[key] = entry
         if columns is not None:
             known = entry.get("columns")
             if not isinstance(known, dict):
@@ -484,10 +525,11 @@ def save_catalog(profile: dict, catalog: dict, schema: str | None = None, read=(
                 if key not in known or known[key] is None or type_name is not None:
                     known[key] = type_name
         entry["readAt"] = stamp
-        touched.append(name.casefold())
+        touched.append(key.casefold())
+        touched.append(bare_table(key).casefold())
     unread = doc.get("unread")
     if isinstance(unread, list) and touched:
-        doc["unread"] = [name for name in unread if str(name).casefold() not in touched]
+        doc["unread"] = [name for name in unread if bare_table(str(name)).casefold() not in touched]
     path = catalog_path(profile, schema)
     write_document(path, doc)
     return doc
@@ -503,10 +545,12 @@ def table_stamp(catalog: dict | None, table: str) -> str | None:
     if not isinstance(catalog, dict):
         return None
     wanted = str(table or "").casefold()
+    bare_wanted = bare_table(wanted)
     tables = catalog.get("tables")
     if isinstance(tables, dict):
         for name, entry in tables.items():
-            if str(name).casefold() != wanted:
+            key = str(name).casefold()
+            if key != wanted and bare_table(key) != bare_wanted:
                 continue
             if isinstance(entry, dict) and entry.get("readAt"):
                 return str(entry["readAt"])

@@ -133,10 +133,11 @@ def _write_catalog(profile: dict, schema: str | None, read: list,
             tables = {}
             catalog["tables"] = tables
         for name, columns in read:
-            entry = tables.get(name)
+            key = store.entry_key(tables, str(name))
+            entry = tables.get(key)
             if not isinstance(entry, dict):
                 entry = {}
-                tables[name] = entry
+                tables[key] = entry
             known = entry.get("columns")
             if not isinstance(known, dict):
                 known = {}

@@ -1168,6 +1168,93 @@ class CatalogCacheWiring(unittest.TestCase):
         self.assertTrue(any(item.get("reason") == "missing_table" for item in result.get("downgraded", [])))
 
 
+class CatalogKeysBySchema(unittest.TestCase):
+    """A cached table is keyed by its schema as well as its name.
+
+    Two schemas hold a table called ``orders`` with different columns. Before
+    the key carried the schema, the second read overwrote the first and the
+    completion page offered one schema's columns for both.
+    """
+
+    def setUp(self):
+        import os
+        import tempfile
+
+        self.tmp = tempfile.TemporaryDirectory()
+        self.saved = os.environ.get("DB_MCP_RUNTIME")
+        os.environ["DB_MCP_RUNTIME"] = self.tmp.name
+        self.profile = {"id": "warehouse", "name": "warehouse", "kind": "postgres", "config": {}, "readOnly": True}
+
+    def tearDown(self):
+        import os
+
+        if self.saved is None:
+            os.environ.pop("DB_MCP_RUNTIME", None)
+        else:
+            os.environ["DB_MCP_RUNTIME"] = self.saved
+        self.tmp.cleanup()
+
+    def test_two_schemas_with_one_table_name_are_two_cache_entries(self):
+        import store
+
+        main._remember_catalog(
+            self.profile,
+            tables=[("sales", "orders"), ("archive", "orders")],
+            columns=[
+                ("sales", "orders", "id", "bigint"),
+                ("archive", "orders", "id", "bigint"),
+                ("archive", "orders", "note", "text"),
+            ],
+        )
+        tables = store.load_catalog(self.profile)["tables"]
+        self.assertIn("sales.orders", tables)
+        self.assertIn("archive.orders", tables)
+        self.assertNotIn("orders", tables, "a qualified table is not also stored under its bare name")
+        self.assertEqual(tables["sales.orders"]["columns"], {"id": "bigint"})
+        self.assertEqual(tables["archive.orders"]["columns"], {"id": "bigint", "note": "text"})
+        self.assertTrue(tables["sales.orders"].get("readAt"))
+
+    def test_a_later_read_adds_to_its_own_schema_without_erasing_the_other(self):
+        import store
+
+        main._remember_catalog(self.profile, columns=[("sales", "orders", "id", "bigint")])
+        main._remember_catalog(self.profile, columns=[("archive", "orders", "total", "numeric")])
+        main._remember_catalog(self.profile, columns=[("sales", "orders", "code", "text")])
+        tables = store.load_catalog(self.profile)["tables"]
+        self.assertEqual(set(tables["sales.orders"]["columns"]), {"id", "code"})
+        self.assertEqual(set(tables["archive.orders"]["columns"]), {"total"})
+
+    def test_sqlite_keeps_plain_names_and_a_pinned_schema_reads_its_own_file(self):
+        import store
+
+        sqlite = {"id": "lite", "name": "lite", "kind": "sqlite", "config": {}, "readOnly": True}
+        main._remember_catalog(sqlite, tables=[("main", "orders")], columns=[("main", "orders", "id", "integer")])
+        self.assertIn("orders", store.load_catalog(sqlite)["tables"])
+        pinned = {"id": "warehouse", "name": "warehouse", "kind": "postgres", "config": {"schema": "sales"}, "readOnly": True}
+        main._remember_catalog(pinned, tables=[("sales", "orders")])
+        self.assertIn("sales.orders", store.load_catalog(pinned, "sales")["tables"])
+        self.assertIsNone(store.load_catalog(pinned), "the pinned read does not land in the schema-free file")
+
+    def test_a_bundle_preview_finds_schema_qualified_cache_entries(self):
+        import bundle
+        import store
+
+        main._remember_catalog(
+            self.profile,
+            columns=[("sales", "orders", "id", "bigint"), ("sales", "customer", "id", "bigint")],
+        )
+        cached = store.load_catalog(self.profile)
+        wire = {
+            "from": {"table": "sales.orders", "column": "id"},
+            "to": {"table": "sales.customer", "column": "id"},
+            "status": "trusted",
+        }
+        status, reason, stale = bundle._resolve_status(wire, cached, True)
+        self.assertEqual(status, "confirmed")
+        self.assertIsNone(reason)
+        self.assertFalse(stale, "a cache written under qualified keys is not reported stale")
+
+
 class CatalogFailureTrail(unittest.TestCase):
     """A cache write that fails must leave a trace instead of vanishing.
 

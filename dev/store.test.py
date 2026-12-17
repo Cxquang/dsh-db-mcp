@@ -175,6 +175,44 @@ class CatalogBySchema(unittest.TestCase):
         self.assertIn("sales", found)
         self.assertIn(None, found)
 
+    def test_a_table_key_carries_its_schema_except_for_sqlite(self):
+        self.assertEqual(store.catalog_key("sales", "orders"), "sales.orders")
+        self.assertEqual(store.catalog_key("sales", "sales.orders"), "sales.orders", "a qualified name is not qualified twice")
+        self.assertEqual(store.catalog_key(None, "orders"), "orders")
+        self.assertEqual(store.catalog_key("main", "orders", kind="sqlite"), "orders", "SQLite's main is not a usable qualifier")
+        self.assertEqual(store.catalog_key("", "orders"), "orders")
+        self.assertEqual(store.bare_table("sales.orders"), "orders")
+        self.assertEqual(store.bare_table("orders"), "orders")
+        self.assertEqual(store.bare_table(""), "")
+
+    def test_a_bare_read_updates_the_schema_qualified_entry_instead_of_adding_a_copy(self):
+        doc = store.save_catalog(
+            self.profile,
+            {"tables": {"sales.orders": {"columns": {"id": "bigint"}}}},
+            read=[("orders", {"id": "bigint", "total": "numeric"})],
+        )
+        self.assertEqual(set(doc["tables"]), {"sales.orders"}, "no bare copy appears beside the qualified entry")
+        self.assertEqual(doc["tables"]["sales.orders"]["columns"], {"id": "bigint", "total": "numeric"})
+        self.assertTrue(doc["tables"]["sales.orders"].get("readAt"))
+        self.assertEqual(store.entry_key(doc["tables"], "sales.orders"), "sales.orders")
+        # Two qualified candidates are ambiguous: a bare read does not pick one.
+        both = {"sales.orders": {}, "archive.orders": {}}
+        self.assertEqual(store.entry_key(both, "orders"), "orders")
+
+    def test_stamp_and_unread_lookups_use_the_bare_table(self):
+        doc = store.save_catalog(
+            self.profile,
+            {
+                "tables": {"sales.orders": {"columns": {}}, "archive.orders": {"columns": {}}},
+                "unread": ["orders", "customers"],
+            },
+            read=[("sales.orders", {})],
+        )
+        self.assertEqual(doc["unread"], ["customers"], "reading a table clears its unread mark under either spelling")
+        stamp = doc["tables"]["sales.orders"]["readAt"]
+        self.assertEqual(store.table_stamp(doc, "sales.orders"), stamp)
+        self.assertEqual(store.table_stamp(doc, "ORDERS"), stamp)
+
 
 class ConnectHealth(unittest.TestCase):
     """The trail behind the diagnostics page's *Stalled connects* row.

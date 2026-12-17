@@ -279,6 +279,13 @@ def _remember_catalog(profile: dict, tables=(), columns=()) -> None:
     usable directory over time, and only the tables this call actually looked at
     get a fresh read time — a filtered listing cannot make the rest look new.
 
+    Every table is keyed by its schema as well as its name: ``sales.orders`` and
+    ``archive.orders`` are different tables, and a cache that stored both as
+    ``orders`` let the second describe overwrite the first. Callers hand over the
+    schema the engine reported beside the name — ``(schema, table)`` and
+    ``(schema, table, column, type)`` — and a caller that only has a bare name
+    still works. SQLite keeps plain names (see ``store.catalog_key``).
+
     The write is best-effort: a broken cache must not turn a successful metadata
     read into an error. It is not silent, though: a failed write is counted and
     the last reason kept, so the diagnostics page can explain why previews keep
@@ -293,24 +300,45 @@ def _remember_catalog(profile: dict, tables=(), columns=()) -> None:
         # merge their own table, and the second write would drop the first.
         # `document_lock` is reentrant, so save_catalog may take it again.
         with store.document_lock(store.catalog_path(profile, schema)):
-            catalog = store.load_catalog(profile) or {"tables": {}}
+            catalog = store.load_catalog(profile, schema) or {"tables": {}}
             known = catalog.get("tables")
             if not isinstance(known, dict):
                 known = {}
                 catalog["tables"] = known
+            kind = profile.get("kind")
+
+            def keyed(owner, name) -> str:
+                return store.catalog_key(owner if isinstance(owner, str) else None, str(name), kind=kind)
+
             typed: dict[str, dict] = {}
-            for name in tables or ():
-                entry = known.setdefault(str(name), {})
+            for item in tables or ():
+                if isinstance(item, (tuple, list)) and not isinstance(item, str):
+                    owner = item[0] if len(item) > 0 else None
+                    name = item[1] if len(item) > 1 else None
+                else:
+                    owner, name = None, item
+                key = keyed(owner, "" if name is None else name)
+                if not key:
+                    continue
+                entry = known.setdefault(key, {})
                 if not isinstance(entry, dict):
                     entry = {}
-                    known[str(name)] = entry
+                    known[key] = entry
                 entry.setdefault("columns", {})
-                touched.append(str(name))
-            for table, column, type_name in columns or ():
-                entry = known.setdefault(str(table), {})
+                touched.append(key)
+            for item in columns or ():
+                if isinstance(item, (tuple, list)) and not isinstance(item, str) and len(item) >= 4:
+                    owner, table, column, type_name = item[0], item[1], item[2], item[3]
+                else:
+                    owner = None
+                    table, column, type_name = item
+                table_key = keyed(owner, "" if table is None else table)
+                if not table_key:
+                    continue
+                entry = known.setdefault(table_key, {})
                 if not isinstance(entry, dict):
                     entry = {}
-                    known[str(table)] = entry
+                    known[table_key] = entry
                 cols = entry.get("columns")
                 if not isinstance(cols, dict):
                     cols = {}
@@ -320,7 +348,7 @@ def _remember_catalog(profile: dict, tables=(), columns=()) -> None:
                 # a describe_table call already recorded for the same column.
                 if key not in cols or cols[key] is None or type_name is not None:
                     cols[key] = type_name
-                typed.setdefault(str(table), {})[key] = cols[key]
+                typed.setdefault(table_key, {})[key] = cols[key]
             payload = typed
             # `read` names exactly what this call saw, so save_catalog restamps
             # those tables and leaves every other table's read time alone.
@@ -585,7 +613,9 @@ def list_tables(
             result = engines.list_tables(profile, connection, schema, limit=_table_limit(limit))
         finally:
             close()
-        _remember_catalog(profile, tables=[t.get("name") for t in (result.get("tables") or []) if isinstance(t, dict)])
+        _remember_catalog(profile, tables=[
+            (t.get("schema"), t.get("name")) for t in (result.get("tables") or []) if isinstance(t, dict)
+        ])
         return {"ok": True, "datasource": _source(profile), **result}
     except Exception as error:  # noqa: BLE001
         return _error(error)
@@ -618,7 +648,8 @@ def describe_table(table: str, datasource: Optional[str] = None, schema: Optiona
         finally:
             close()
         _remember_catalog(profile, columns=[
-            (table, c.get("name"), c.get("type")) for c in (result.get("columns") or []) if isinstance(c, dict)
+            (result.get("schema"), result.get("table"), c.get("name"), c.get("type"))
+            for c in (result.get("columns") or []) if isinstance(c, dict)
         ])
         return {"ok": True, "datasource": _source(profile), **result}
     except Exception as error:  # noqa: BLE001
@@ -745,9 +776,11 @@ def discover_relations(datasource: Optional[str] = None, schema: Optional[str] =
             close()
         result = relations.import_edges(profile, found.get("relations") or [])
         _remember_catalog(profile, columns=[
-            (r.get("table"), r.get("column"), None) for r in (found.get("relations") or []) if isinstance(r, dict)
+            (found.get("schema"), r.get("table"), r.get("column"), None)
+            for r in (found.get("relations") or []) if isinstance(r, dict)
         ] + [
-            (r.get("refTable"), r.get("refColumn"), None) for r in (found.get("relations") or []) if isinstance(r, dict)
+            (found.get("schema"), r.get("refTable"), r.get("refColumn"), None)
+            for r in (found.get("relations") or []) if isinstance(r, dict)
         ])
         # `found` carries the schema that was actually read, and whether the read
         # hit its cap. Spreading it last means `import_edges` cannot hide them.

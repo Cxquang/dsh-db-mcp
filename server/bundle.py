@@ -149,12 +149,14 @@ def _table_stale(catalog: dict, table: str) -> bool:
     """
     if not isinstance(catalog, dict):
         return True
-    wanted = str(table or "").casefold()
+    # Cached keys are schema-qualified (``sales.orders``); a wire edge names the
+    # bare table. Compare the table part on both sides.
+    wanted = store.bare_table(str(table or "")).casefold()
     tables = catalog.get("tables")
     entry = None
     if isinstance(tables, dict):
         for name, info in tables.items():
-            if str(name).casefold() == wanted:
+            if store.bare_table(str(name)).casefold() == wanted:
                 entry = info if isinstance(info, dict) else {}
                 break
     stamp = entry.get("readAt") if isinstance(entry, dict) else None
@@ -170,7 +172,7 @@ def _unread_names(catalog: dict | None) -> set[str]:
     names = catalog.get("unread")
     if not isinstance(names, list):
         return set()
-    return {str(name).casefold() for name in names if str(name or "").strip()}
+    return {store.bare_table(str(name)).casefold() for name in names if str(name or "").strip()}
 
 
 def _schema_columns(catalog: dict, table: str, column: str):
@@ -178,9 +180,9 @@ def _schema_columns(catalog: dict, table: str, column: str):
     tables = catalog.get("tables") if isinstance(catalog, dict) else None
     if not isinstance(tables, dict):
         return None
-    wanted = str(table or "").casefold()
+    wanted = store.bare_table(str(table or "")).casefold()
     for name, info in tables.items():
-        if str(name).casefold() != wanted or not isinstance(info, dict):
+        if store.bare_table(str(name)).casefold() != wanted or not isinstance(info, dict):
             continue
         cols = info.get("columns") or {}
         if isinstance(cols, dict):
@@ -203,7 +205,7 @@ def _choose_catalog(catalog: dict | None, schemas: dict | None, frm: dict, to: d
     same table when the configured schema has not been read yet. Returns
     ``(catalog, schema_name)``; ``(None, None)`` when nothing can answer.
     """
-    ends = {str(frm.get("table") or "").casefold(), str(to.get("table") or "").casefold()}
+    ends = {store.bare_table(str(frm.get("table") or "")).casefold(), store.bare_table(str(to.get("table") or "")).casefold()}
     candidates: list[tuple[dict, str | None]] = []
     if isinstance(catalog, dict):
         candidates.append((catalog, catalog.get("schema")))
@@ -217,7 +219,7 @@ def _choose_catalog(catalog: dict | None, schemas: dict | None, frm: dict, to: d
             continue
         if first is None:
             first = (item, name)
-        known = {str(entry).casefold() for entry in tables}
+        known = {store.bare_table(str(entry)).casefold() for entry in tables}
         if ends <= known:
             return item, name
     # Nothing holds both ends. The first cache is still the one to report
@@ -253,7 +255,7 @@ def _schemas_holding(chosen: dict | None, schemas: dict | None, table: str, colu
         if not isinstance(tables, dict):
             continue
         for table_name, info in tables.items():
-            if str(table_name).casefold() != str(table or "").casefold():
+            if store.bare_table(str(table_name)).casefold() != store.bare_table(str(table or "")).casefold():
                 continue
             if not isinstance(info, dict):
                 continue
@@ -304,10 +306,11 @@ def _resolve_status(wire: dict, catalog: dict | None, respect_status: bool, cata
     raw_tables = chosen.get("tables")
     if not isinstance(raw_tables, dict):
         return "pending", "not_checked", False
-    tables = {
-        str(name).casefold(): (info if isinstance(info, dict) else {})
-        for name, info in raw_tables.items()
-    }
+    # Cached keys carry the schema (``sales.orders``); an edge names the bare
+    # table, so the lookup map is keyed the same way the edge is written.
+    tables: dict[str, dict] = {}
+    for name, info in raw_tables.items():
+        tables.setdefault(store.bare_table(str(name)).casefold(), info if isinstance(info, dict) else {})
 
     def lookup(table_info, column):
         cols = table_info.get("columns") or {}
@@ -319,15 +322,18 @@ def _resolve_status(wire: dict, catalog: dict | None, respect_status: bool, cata
                 return item.get("type")
         return None
 
-    left = tables.get(str(frm.get("table") or "").casefold())
-    right = tables.get(str(to.get("table") or "").casefold())
+    left = tables.get(store.bare_table(str(frm.get("table") or "")).casefold())
+    right = tables.get(store.bare_table(str(to.get("table") or "")).casefold())
     if left is None or right is None:
         # Nothing holds both ends. If a refresh told us it never got to one of
         # them, say "not checked" — absent and unknown are different answers.
         unread: set[str] = set()
         for item in [catalog, *(schemas or {}).values()]:
             unread |= _unread_names(item)
-        ends = {str(frm.get("table") or "").casefold(), str(to.get("table") or "").casefold()}
+        ends = {
+            store.bare_table(str(frm.get("table") or "")).casefold(),
+            store.bare_table(str(to.get("table") or "")).casefold(),
+        }
         if unread & ends:
             return "pending", "not_checked", False
         return "pending", "missing_table", True
