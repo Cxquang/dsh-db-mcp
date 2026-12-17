@@ -7,7 +7,7 @@
  */
 import { existsSync, mkdtempSync, readFileSync, rmSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, win32 } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
@@ -172,13 +172,16 @@ function tempDir(prefix) {
     platform: 'win32', packageRoot: root, runtimeDir: 'C:\\rt', desktopDir: desk,
     run: failing({ status: 1, stderr: 'boom happened\nmore of it', stdout: '' }),
   })
-  check('win fail: not ok, not skipped, path is the lnk', r1.ok === false && r1.skipped === false && r1.path === join(desk, 'dsh-db-mcp.lnk'), JSON.stringify(r1))
+  /* The plan joins a Windows path with win32.join whatever host is running this
+     suite, so the expected path must be built the same way — a posix join on
+     Linux/macOS gives `/tmp/...` where the plan says `\tmp\...`. */
+  check('win fail: not ok, not skipped, path is the lnk', r1.ok === false && r1.skipped === false && r1.path === win32.join(desk, 'dsh-db-mcp.lnk'), JSON.stringify(r1))
   equal('win fail: reason is the first stderr line', r1.reason, 'boom happened')
   const call = calls[0] || { args: [], options: { env: {} } }
   equal('win fail: powershell.exe is the program', call.cmd, 'powershell.exe')
   check('win fail: -Command carries the WScript.Shell script', call.args.includes('-Command') && String(call.args[call.args.indexOf('-Command') + 1]).includes('WScript.Shell'))
   check('win fail: -ExecutionPolicy Bypass is passed', call.args.includes('-ExecutionPolicy') && call.args.includes('Bypass'))
-  equal('win fail: env carries the lnk path', call.options.env.DBMCP_SHORTCUT_LNK, join(desk, 'dsh-db-mcp.lnk'))
+  equal('win fail: env carries the lnk path', call.options.env.DBMCP_SHORTCUT_LNK, win32.join(desk, 'dsh-db-mcp.lnk'))
   equal('win fail: env target is node', call.options.env.DBMCP_SHORTCUT_TARGET, process.execPath)
   check('win fail: env args run the bin with ui --runtime', String(call.options.env.DBMCP_SHORTCUT_ARGS).includes(' ui --runtime '), String(call.options.env.DBMCP_SHORTCUT_ARGS))
   equal('win fail: env workdir is the package root', call.options.env.DBMCP_SHORTCUT_WORKDIR, root)
