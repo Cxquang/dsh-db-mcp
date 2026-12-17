@@ -647,6 +647,59 @@ const work = mkdtempSync(path.join(tmpdir(), 'dbmcp-cli-test-'))
   check('setup: does not record an npx cache path', /isNpxCache\(PACKAGE_ROOT\)/.test(body))
 }
 
+/* ------------------------------------------------- --no-shortcut wiring */
+
+{
+  const parsed = parseArgs(['setup', '--no-shortcut'])
+  equal('parse: --no-shortcut is a boolean switch', parsed.flags['no-shortcut'], true)
+  equal('parse: --no-shortcut leaves the command positional', parsed.positional.join(','), 'setup')
+}
+
+{
+  const result = run(work, ['ui', '--no-shortcut'])
+  equal('ui --no-shortcut: is a usage error', result.status, 2)
+  check('ui --no-shortcut: names the flag', result.err.includes('--no-shortcut'), result.err)
+  check('ui --no-shortcut: names setup as the owner', result.err.includes('"setup"'), result.err)
+}
+
+{
+  const result = run(work, ['setup', '--no-shortcut=yes'])
+  equal('setup --no-shortcut=yes: a switch takes no value', result.status, 2)
+  check('setup --no-shortcut=yes: says so', /does not take a value/.test(result.err), result.err)
+}
+
+{
+  const helped = run(work, ['help'])
+  check('help: mentions --no-shortcut', helped.out.includes('--no-shortcut'), helped.out)
+  check('help: says setup leaves a launcher on the desktop', /launcher on (your|the) desktop/i.test(helped.out), helped.out)
+  check(
+    'help: names the three platform files',
+    ['dsh-db-mcp.lnk', 'dsh-db-mcp.command', 'dsh-db-mcp.desktop'].every((name) => helped.out.includes(name)),
+    helped.out,
+  )
+  check('help: setup line mentions the desktop launcher', helped.out.includes('leave a desktop launcher'), helped.out)
+}
+
+{
+  /* setup spends a minute installing dependencies, so the wiring is asserted
+     on the source: the step exists, runs after the install pointer is written,
+     sits before "setup complete", is guarded by --no-shortcut, and the two
+     messages are the ones a person reads. The behaviour of the step itself is
+     covered in dev/shortcut.test.mjs. */
+  const source = readFileSync(cliFile, 'utf8')
+  const setup = source.slice(source.indexOf('async function commandSetup'))
+  const end = setup.indexOf('async function commandMcp')
+  const body = end === -1 ? setup : setup.slice(0, end)
+  const atShortcut = body.indexOf('createDesktopShortcut(')
+  check('setup: calls createDesktopShortcut', atShortcut >= 0, body.slice(-300))
+  check('setup: shortcut step comes after the install pointer', atShortcut > body.indexOf('writeInstallPointer('))
+  check('setup: shortcut step comes before "setup complete"', atShortcut !== -1 && atShortcut < body.indexOf('stdout("setup complete")'))
+  check('setup: the step is guarded by --no-shortcut', body.includes('flags["no-shortcut"] !== true'))
+  check('setup: reports the path on success', body.includes('stderr(`shortcut: ${shortcut.path}`)'))
+  check('setup: reports skipped or failed without failing setup', body.includes('stderr(`shortcut: skipped — ${shortcut.reason}`)'))
+  check('setup: imports createDesktopShortcut from ./shortcut.js', /import \{ createDesktopShortcut \} from "\.\/shortcut\.js";/.test(source))
+}
+
 /* ------------------------------------------------- writing real config files */
 
 {

@@ -17,6 +17,7 @@
  * for the protocol — diagnostics always go to stderr.
  */
 import { createHost, isNpxCache, writeInstallPointer } from "./host.js";
+import { createDesktopShortcut } from "./shortcut.js";
 import { existsSync, realpathSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { homedir } from "node:os";
@@ -39,7 +40,7 @@ const stdout = (line = "") => process.stdout.write(`${line}\n`);
 const FLAGS_WITH_VALUE = new Set(["runtime", "port", "client", "dbeaver"]);
 
 /** Switches that take no value. Anything else is a usage error. */
-const FLAGS_SWITCH = new Set(["help", "http", "print"]);
+const FLAGS_SWITCH = new Set(["help", "http", "print", "no-shortcut"]);
 
 /* Which flags each surviving command reads. A flag exists because one command
    needed it, and passing it to another one is a mistake worth stopping: in 2.0.1
@@ -50,7 +51,7 @@ const FLAGS_SWITCH = new Set(["help", "http", "print"]);
    `help` is accepted everywhere: it is the one flag that reads the same in every
    position, and refusing it would only add a special case. */
 const FLAGS_PER_COMMAND = {
-  setup: new Set(["runtime", "help"]),
+  setup: new Set(["runtime", "help", "no-shortcut"]),
   ui: new Set(["runtime", "port", "dbeaver", "help"]),
   mcp: new Set(["runtime", "help"]),
   "client-config": new Set(["runtime", "client", "http", "print", "help"]),
@@ -161,6 +162,17 @@ async function commandSetup(flags) {
   // copy lives — record it so client-config does not have to be reached first.
   if (!isNpxCache(PACKAGE_ROOT)) {
     writeInstallPointer(host.cli.dir, PACKAGE_ROOT, host.version);
+  }
+  /* A double-click on the desktop should open the page "ui" opens. The entry
+     is a convenience: a machine without a desktop, or one where the entry
+     cannot be written, still finishes setup — it just says why it was skipped. */
+  if (flags["no-shortcut"] !== true) {
+    const shortcut = createDesktopShortcut({
+      packageRoot: PACKAGE_ROOT,
+      runtimeDir: host.cli.dir,
+    });
+    if (shortcut.ok) stderr(`shortcut: ${shortcut.path}`);
+    else stderr(`shortcut: skipped — ${shortcut.reason}`);
   }
   stdout("setup complete");
 }
@@ -365,7 +377,7 @@ const HELP = `dsh-db-mcp — use the data sources without DSH
 
 Usage: dsh-db-mcp <command> [options]
 
-  setup                      detect Python, create the venv, install deps
+  setup                      detect Python, create the venv, install deps, leave a desktop launcher
   ui                         open the management page in a browser
   mcp                        run the MCP server on stdio
   client-config <client>     write (or --print) a client's config
@@ -376,6 +388,7 @@ Common options:
   --port <n>                 ui only: a fixed port instead of a random one
   --dbeaver <dir>            ui only: where to look for DBeaver connections
   --print, --http            client-config only: preview, or the shared endpoint
+  --no-shortcut              setup only: do not put a launcher on the desktop
 
 Each command accepts only its own flags, and a flag from another command is a
 usage error that names the command it belongs to. In 2.0.1 "--port" meant the
@@ -392,7 +405,14 @@ flag, option or subcommand here can do it without that word.
 
 "ui" needs no flags: it prints a start link that is good for ten minutes and
 can be opened more than once in that window, and stays in the foreground until
-Ctrl+C or 30 idle minutes.`;
+Ctrl+C or 30 idle minutes.
+
+"setup" ends by leaving one launcher on your desktop: "dsh-db-mcp.lnk" on
+Windows, "dsh-db-mcp.command" on macOS (double-click opens it in Terminal) and
+"dsh-db-mcp.desktop" on Linux (Terminal=true). Double-clicking it opens the
+management page the way "ui" does; closing that terminal window stops the page.
+--no-shortcut skips it, and a machine without a desktop directory still finishes
+setup and just prints why the launcher was skipped.`;
 
 /* How many positional words each command actually reads. A surplus one used to
    be ignored outright: `client-config cursor extra-junk` exited 0 and `setup a
@@ -433,6 +453,7 @@ const FLAG_OWNER = {
   client: "client-config",
   http: "client-config",
   print: "client-config",
+  "no-shortcut": "setup",
 };
 
 async function main() {
