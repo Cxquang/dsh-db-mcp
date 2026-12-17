@@ -143,5 +143,251 @@ const base = {
   check('icon.png exists at the package root', existsSync(join(root, 'icon.png')))
 }
 
+/* ================= createDesktopShortcut: directory, files, failures ================= */
+const { createDesktopShortcut } = S
+const { spawnSync } = await import('node:child_process')
+const tempDirs = []
+function tempDir(prefix) {
+  const dir = mkdtempSync(join(tmpdir(), prefix))
+  tempDirs.push(dir)
+  return dir
+}
+
+/* ---------- an unsupported platform is skipped, not an error ---------- */
+{
+  const r = await createDesktopShortcut({ platform: 'aix', packageRoot: root, runtimeDir: 'x' })
+  check('unsupported: not ok, skipped, no path', r.ok === false && r.skipped === true && r.path === null, JSON.stringify(r))
+  check('unsupported: reason names the platform', /not supported/.test(r.reason) && r.reason.includes('aix'), r.reason)
+}
+
+/* ---------- Windows: a failed PowerShell is reported, never thrown ---------- */
+{
+  const desk = tempDir('dbmcp-desk-')
+  const calls = []
+  const failing = (response) => (cmd, args, options) => {
+    calls.push({ cmd, args, options })
+    return response
+  }
+  const r1 = await createDesktopShortcut({
+    platform: 'win32', packageRoot: root, runtimeDir: 'C:\\rt', desktopDir: desk,
+    run: failing({ status: 1, stderr: 'boom happened\nmore of it', stdout: '' }),
+  })
+  check('win fail: not ok, not skipped, path is the lnk', r1.ok === false && r1.skipped === false && r1.path === join(desk, 'dsh-db-mcp.lnk'), JSON.stringify(r1))
+  equal('win fail: reason is the first stderr line', r1.reason, 'boom happened')
+  const call = calls[0] || { args: [], options: { env: {} } }
+  equal('win fail: powershell.exe is the program', call.cmd, 'powershell.exe')
+  check('win fail: -Command carries the WScript.Shell script', call.args.includes('-Command') && String(call.args[call.args.indexOf('-Command') + 1]).includes('WScript.Shell'))
+  check('win fail: -ExecutionPolicy Bypass is passed', call.args.includes('-ExecutionPolicy') && call.args.includes('Bypass'))
+  equal('win fail: env carries the lnk path', call.options.env.DBMCP_SHORTCUT_LNK, join(desk, 'dsh-db-mcp.lnk'))
+  equal('win fail: env target is node', call.options.env.DBMCP_SHORTCUT_TARGET, process.execPath)
+  check('win fail: env args run the bin with ui --runtime', String(call.options.env.DBMCP_SHORTCUT_ARGS).includes(' ui --runtime '), String(call.options.env.DBMCP_SHORTCUT_ARGS))
+  equal('win fail: env workdir is the package root', call.options.env.DBMCP_SHORTCUT_WORKDIR, root)
+  check('win fail: env description is the em-dash sentence', call.options.env.DBMCP_SHORTCUT_DESC === 'dsh-db-mcp — open the management page')
+  equal('win fail: env icon is the bundled icon.ico with the ,0 index', call.options.env.DBMCP_SHORTCUT_ICON, join(root, 'icon.ico') + ',0')
+  check('win fail: no shortcut file is created', !existsSync(join(desk, 'dsh-db-mcp.lnk')))
+  const r2 = await createDesktopShortcut({
+    platform: 'win32', packageRoot: root, runtimeDir: 'C:\\rt', desktopDir: desk,
+    run: failing({ error: new Error('ETIMEDOUT') }),
+  })
+  equal('win fail: a spawn error becomes the reason', r2.reason, 'ETIMEDOUT')
+  const r3 = await createDesktopShortcut({
+    platform: 'win32', packageRoot: root, runtimeDir: 'C:\\rt', desktopDir: desk,
+    run: failing({ status: null, stderr: '', stdout: '', signal: 'SIGTERM' }),
+  })
+  check('win fail: a signal without output still has a reason', r3.ok === false && r3.reason.length > 0, r3.reason)
+  const r4 = await createDesktopShortcut({
+    platform: 'win32', packageRoot: root, runtimeDir: 'C:\\rt', desktopDir: desk,
+    run: () => { throw new Error('spawn EPERM') },
+  })
+  equal('win fail: a throw from run is caught too', r4.reason, 'spawn EPERM')
+  const r5 = await createDesktopShortcut({
+    platform: 'win32', packageRoot: root, runtimeDir: 'C:\\rt', desktopDir: desk,
+    run: failing({ status: 3, stderr: '', stdout: '' }),
+  })
+  equal('win fail: an exit code without output is still named', r5.reason, 'powershell exited with code 3')
+}
+
+/* ---------- macOS: writing the .command script ---------- */
+{
+  const desk = tempDir('dbmcp-mac-')
+  const chmods = []
+  const args = { platform: 'darwin', nodePath: '/usr/local/bin/node', packageRoot: '/pkg', runtimeDir: "/rt/it's $x", desktopDir: desk }
+  const plan = S.shortcutPlan(args)
+  const r = await createDesktopShortcut({ ...args, chmod: (p, m) => chmods.push([p, m]) })
+  check('mac write: ok with the plan path', r.ok === true && r.path === plan.path && r.skipped === false, JSON.stringify(r))
+  check('mac write: the file is on disk', existsSync(join(desk, 'dsh-db-mcp.command')))
+  equal('mac write: content equals the plan', readFileSync(plan.path, 'utf8'), plan.content)
+  check('mac write: chmod asked for 0o755 on that file', chmods.length === 1 && chmods[0][0] === plan.path && chmods[0][1] === 0o755, JSON.stringify(chmods))
+  check('mac write: no icon needed (iconPath empty)', plan.iconLocation === '')
+}
+
+/* ---------- Linux: writing the .desktop file, and a second run overwrites it ---------- */
+{
+  const desk = tempDir('dbmcp-lin-')
+  const first = { platform: 'linux', nodePath: '/usr/bin/node', packageRoot: '/pkg', runtimeDir: '/rt-one', desktopDir: desk, pngPath: '/pkg/icon.png' }
+  const planA = S.shortcutPlan(first)
+  const chmods = []
+  const rA = await createDesktopShortcut({ ...first, chmod: (p, m) => chmods.push([p, m]) })
+  check('linux write: ok with the plan path', rA.ok === true && rA.path === planA.path, JSON.stringify(rA))
+  equal('linux write: content equals the plan', readFileSync(planA.path, 'utf8'), planA.content)
+  check('linux write: chmod asked for 0o755', chmods.length === 1 && chmods[0][1] === 0o755 && chmods[0][0] === planA.path)
+  const second = { ...first, runtimeDir: '/rt-two' }
+  const planB = S.shortcutPlan(second)
+  const rB = await createDesktopShortcut({ ...second, chmod: () => {} })
+  const text = readFileSync(planB.path, 'utf8')
+  check('linux overwrite: second run ok', rB.ok === true && rB.path === planA.path)
+  check('linux overwrite: the file now carries the new runtime directory', text === planB.content && text.includes('/rt-two') && !text.includes('/rt-one'))
+}
+
+/* ---------- no desktop directory: skipped, nothing created ---------- */
+{
+  const ghost = join(tempDir('dbmcp-ghost-'), 'nope')
+  const r = await createDesktopShortcut({ platform: 'win32', packageRoot: root, runtimeDir: 'C:\\rt', desktopDir: ghost })
+  equal('missing desktop: skipped with the reason', `${r.ok}|${r.skipped}|${r.reason}`, 'false|true|no desktop directory')
+  check('missing desktop: the directory was not created', !existsSync(ghost))
+}
+
+/* ---------- macOS: the desktop directory is ~/Desktop ---------- */
+{
+  const home = tempDir('dbmcp-home-')
+  const baseMac = { platform: 'darwin', packageRoot: '/pkg', runtimeDir: '/rt', nodePath: '/n', homeDir: home }
+  const none = await createDesktopShortcut(baseMac)
+  equal('mac resolve: no ~/Desktop means skipped', `${none.ok}|${none.skipped}|${none.reason}`, 'false|true|no desktop directory')
+  mkdirSync(join(home, 'Desktop'))
+  const r = await createDesktopShortcut(baseMac)
+  check('mac resolve: writes into ~/Desktop', r.ok === true && existsSync(join(home, 'Desktop', 'dsh-db-mcp.command')), JSON.stringify(r))
+  check('mac resolve: nothing is written at the home root', !existsSync(join(home, 'dsh-db-mcp.command')))
+}
+
+/* ---------- Linux: xdg-user-dir, then XDG_DESKTOP_DIR, then ~/Desktop ---------- */
+{
+  const mkHome = () => {
+    const home = tempDir('dbmcp-lhome-')
+    mkdirSync(join(home, 'Desktop'))
+    return home
+  }
+  const common = { platform: 'linux', packageRoot: '/pkg', runtimeDir: '/rt', nodePath: '/n', pngPath: '/pkg/icon.png', chmod: () => {} }
+
+  /* a) xdg-user-dir knows a real, custom desktop directory */
+  {
+    const home = mkHome()
+    const custom = tempDir('dbmcp-xdgdir-')
+    const calls = []
+    const r = await createDesktopShortcut({
+      ...common, homeDir: home, env: { ...process.env, XDG_DESKTOP_DIR: '' },
+      run: (cmd, args) => { calls.push([cmd, args]); return { status: 0, stdout: `${custom}\r\n` } },
+    })
+    check('linux resolve a: asks xdg-user-dir DESKTOP', calls.length === 1 && calls[0][0] === 'xdg-user-dir' && calls[0][1][0] === 'DESKTOP', JSON.stringify(calls))
+    check('linux resolve a: the xdg answer is used', r.ok === true && existsSync(join(custom, 'dsh-db-mcp.desktop')), JSON.stringify(r))
+    check('linux resolve a: nothing in ~/Desktop', !existsSync(join(home, 'Desktop', 'dsh-db-mcp.desktop')))
+  }
+
+  /* b) xdg-user-dir answers $HOME (no desktop configured): ignore it, use ~/Desktop */
+  {
+    const home = mkHome()
+    const r = await createDesktopShortcut({
+      ...common, homeDir: home, env: { ...process.env, XDG_DESKTOP_DIR: '' },
+      run: () => ({ status: 0, stdout: `${home}\n` }),
+    })
+    check('linux resolve b: an xdg answer equal to $HOME is ignored', r.ok === true && existsSync(join(home, 'Desktop', 'dsh-db-mcp.desktop')), JSON.stringify(r))
+    check('linux resolve b: nothing is written at the home root', !existsSync(join(home, 'dsh-db-mcp.desktop')))
+  }
+
+  /* c) xdg-user-dir is missing or throws: XDG_DESKTOP_DIR is used when it exists */
+  {
+    const home = mkHome()
+    const envDesk = tempDir('dbmcp-envdesk-')
+    const r = await createDesktopShortcut({
+      ...common, homeDir: home, env: { ...process.env, XDG_DESKTOP_DIR: envDesk },
+      run: () => { throw new Error('ENOENT') },
+    })
+    check('linux resolve c: XDG_DESKTOP_DIR is used when xdg-user-dir is missing', r.ok === true && existsSync(join(envDesk, 'dsh-db-mcp.desktop')), JSON.stringify(r))
+  }
+
+  /* d) xdg-user-dir reports ENOENT through the result, XDG_DESKTOP_DIR empty: ~/Desktop */
+  {
+    const home = mkHome()
+    const r = await createDesktopShortcut({
+      ...common, homeDir: home, env: { ...process.env, XDG_DESKTOP_DIR: '' },
+      run: () => ({ error: new Error('ENOENT'), status: null }),
+    })
+    check('linux resolve d: falls back to ~/Desktop', r.ok === true && existsSync(join(home, 'Desktop', 'dsh-db-mcp.desktop')), JSON.stringify(r))
+  }
+
+  /* e) none of the three sources exist: skipped, and $HOME itself stays clean */
+  {
+    const home = tempDir('dbmcp-barehome-')
+    const r = await createDesktopShortcut({
+      ...common, homeDir: home, env: { ...process.env, XDG_DESKTOP_DIR: '' },
+      run: () => ({ error: new Error('ENOENT'), status: null }),
+    })
+    equal('linux resolve e: skipped with the reason', `${r.ok}|${r.skipped}|${r.reason}`, 'false|true|no desktop directory')
+    check('linux resolve e: no entry at the home root', !existsSync(join(home, 'dsh-db-mcp.desktop')))
+  }
+
+  /* f) XDG_DESKTOP_DIR pointing at $HOME is not a desktop either */
+  {
+    const home = tempDir('dbmcp-barehome2-')
+    const r = await createDesktopShortcut({
+      ...common, homeDir: home, env: { ...process.env, XDG_DESKTOP_DIR: home },
+      run: () => ({ error: new Error('ENOENT'), status: null }),
+    })
+    check('linux resolve f: XDG_DESKTOP_DIR equal to $HOME is ignored', r.skipped === true && !existsSync(join(home, 'dsh-db-mcp.desktop')), JSON.stringify(r))
+  }
+}
+
+/* ---------- Windows for real: write a .lnk, then read its fields back ---------- */
+function readLnk(path) {
+  const script = [
+    '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+    '$s = New-Object -ComObject WScript.Shell',
+    '$l = $s.CreateShortcut($env:DBMCP_READ_LNK)',
+    '@{target=$l.TargetPath; args=$l.Arguments; workdir=$l.WorkingDirectory; icon=$l.IconLocation; desc=$l.Description} | ConvertTo-Json -Compress',
+  ].join('\n')
+  const res = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+    encoding: 'utf8', windowsHide: true, timeout: 20000, env: { ...process.env, DBMCP_READ_LNK: path },
+  })
+  if (res.error) return { error: res.error.message }
+  if (res.status !== 0) return { error: `${res.stderr}\n${res.stdout}` }
+  try {
+    return JSON.parse(String(res.stdout).replace(/^\uFEFF/, ''))
+  } catch (error) {
+    return { error: `bad json: ${JSON.stringify(res.stdout)} ${error.message}` }
+  }
+}
+
+if (process.platform === 'win32') {
+  const desk = tempDir('dbmcp-winreal-')
+  const runtimeDir = 'C:\\运行时 dir'
+  const baseWin = { packageRoot: root, runtimeDir, desktopDir: desk, nodePath: process.execPath }
+  const plan = S.shortcutPlan({ ...baseWin, platform: 'win32', iconPath: join(root, 'icon.ico') })
+  const r = await createDesktopShortcut(baseWin)
+  check('win real: created the lnk', r.ok === true && r.skipped === false && r.path === join(desk, 'dsh-db-mcp.lnk'), JSON.stringify(r))
+  const fields = readLnk(r.path)
+  if (fields.error) {
+    check('win real: the lnk can be read back', false, fields.error)
+  } else {
+    equal('win real: TargetPath is node', fields.target, plan.target)
+    equal('win real: Arguments run the bin with ui --runtime and the Chinese directory', fields.args, plan.arguments)
+    equal('win real: WorkingDirectory is the package root', fields.workdir, plan.workingDirectory)
+    equal('win real: IconLocation is the bundled icon.ico,0', fields.icon, plan.iconLocation)
+    equal('win real: Description survives', fields.desc, plan.description)
+  }
+  const secondDir = 'C:\\另一个 dir'
+  const r2 = await createDesktopShortcut({ ...baseWin, runtimeDir: secondDir })
+  const again = readLnk(r2.path)
+  if (again.error) {
+    check('win real: the overwritten lnk can be read back', false, again.error)
+  } else {
+    equal('win real: a second run overwrites Arguments with the new runtime directory', again.args, `"${join(root, 'bin', 'dsh-db-mcp.js')}" ui --runtime "${secondDir}"`)
+  }
+} else {
+  console.log('  skip win real: not running on Windows')
+}
+
+for (const dir of tempDirs) {
+  try { rmSync(dir, { recursive: true, force: true }) } catch { /* best effort */ }
+}
+
 console.log(`\nshortcut: ${pass} passed, ${fail} failed`)
 if (fail > 0) process.exitCode = 1
