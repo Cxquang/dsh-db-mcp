@@ -1208,6 +1208,18 @@
       .dbmcp-schema-note {
         margin-top: 10px;
       }
+      /* The column search over the grid: narrower than the grid so it reads as a
+         filter for the list under it, and the same field the table search uses. */
+      .dbmcp-schema-colfilter {
+        margin-top: 8px;
+        max-width: 240px;
+      }
+      .dbmcp-schema-colfilter .dbmcp-input {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 4px 8px;
+        font-size: 12px;
+      }
       .dbmcp-mono {
         font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
         font-size: 12px;
@@ -2796,25 +2808,115 @@
       .dbmcp-sql-table th,
       .dbmcp-sql-table td,
       .dbmcp-sql-own-table th,
-      .dbmcp-sql-own-table td {
+      .dbmcp-sql-own-table td,
+      .dbmcp-sql-headtable th {
         text-align: left;
         padding: 3px 8px;
         border-bottom: 1px solid var(--dsw-alias-border-l1);
         white-space: nowrap;
       }
       .dbmcp-sql-table th,
-      .dbmcp-sql-own-table th {
+      .dbmcp-sql-own-table th,
+      .dbmcp-sql-headtable th {
         font-weight: 600;
         color: var(--dsw-alias-label-secondary);
         background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
       }
       /* A result is as wide as the statement asked for, and the card is not
          going to grow to fit it: a select-all over a wide table would push the
-         rightmost columns off the panel edge. The wrapper scrolls instead, the
-         same way the schema grid does. */
+         rightmost columns off the panel edge. The wrapper itself never scrolls
+         sideways — the rows and the header live in two clips with one bar
+         between them — so it only rounds the corners. */
       .dbmcp-sql-tablewrap {
-        overflow-x: auto;
         border-radius: 10px;
+      }
+      /* The header clip. It holds the header table, never scrolls up, and its
+         margin is set by the script to the body's vertical-scrollbar width, so
+         its client width equals the body's viewport width. The clip does scroll
+         sideways (overflow hidden still accepts a scrollLeft), driven by the
+         bar below it, and it is what makes position: sticky on the pinned
+         header cell resolve to this box. */
+      .dbmcp-sql-headwrap {
+        overflow: hidden;
+        border-radius: 10px 10px 0 0;
+      }
+      /* A header that sorts says so with the cursor and with the arrow. Neither
+         is a query — the rows are already here and the browser reorders them. */
+      .dbmcp-sql-headtable {
+        width: 100%;
+        border-collapse: collapse;
+        table-layout: fixed;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+      .dbmcp-sql-headtable th {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      /* The one horizontal scrollbar of a result table, directly under its
+         header. Its spacer is as wide as the body table; the browser draws the
+         native bar under that spacer and the script keeps the header clip and
+         the body scroller on the same offset as this bar. */
+      .dbmcp-sql-hscroll {
+        overflow-x: auto;
+        overflow-y: hidden;
+        line-height: 0;
+      }
+      .dbmcp-sql-hscroll-in {
+        height: 1px;
+      }
+      /* The rows. Its own horizontal bar is hidden (the bar above is the only
+         one), while its vertical bar is what the header's gutter reserves. */
+      .dbmcp-sql-scroll {
+        overflow-x: hidden;
+        overflow-y: auto;
+        max-height: 520px;
+        border-radius: 0 0 10px 10px;
+      }
+      /* The provenance column stays pinned at the left edge while the rest of
+         a wide row scrolls under it. A sticky cell needs an opaque background:
+         the theme's layer tokens can be translucent over a wallpaper, so the
+         pin uses the recess the theme code derives as the canvas flattened
+         against the floor. The inset shadow draws the seam the pin crosses. */
+      .dbmcp-sql-table .dbmcp-sql-pin,
+      .dbmcp-sql-headtable .dbmcp-sql-pin {
+        position: sticky;
+        left: 0;
+      }
+      .dbmcp-sql-table .dbmcp-sql-pin {
+        z-index: 2;
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
+        box-shadow: inset -1px 0 0 var(--dsw-alias-border-l1);
+      }
+      .dbmcp-sql-headtable th.dbmcp-sql-pin {
+        z-index: 3;
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
+        box-shadow: inset -1px 0 0 var(--dsw-alias-border-l1);
+      }
+      /* The back-to-top button floats out once the reader has scrolled past a
+         screen of rows; it sits over the corner of the panel, not in the flow. */
+      .dbmcp-sql-top {
+        position: fixed;
+        right: 22px;
+        bottom: 26px;
+        z-index: 20;
+        padding: 5px 11px;
+        border: 1px solid var(--dsw-alias-border-l2);
+        border-radius: 999px;
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
+        color: var(--dsw-alias-label-primary);
+        font-size: 11.5px;
+        line-height: 1.4;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+        cursor: pointer;
+      }
+      .dbmcp-sql-top:hover {
+        border-color: var(--dsw-alias-brand-primary);
+        color: var(--dsw-alias-brand-primary);
+      }
+      .dbmcp-sql-top:focus-visible {
+        outline: 2px solid var(--dsw-alias-brand-primary);
+        outline-offset: 1px;
       }
       /* One source, one answer, one block. The cards used to sit flush against
          each other with no edge of their own, so the second source's id read as
@@ -2847,7 +2949,8 @@
       }
       /* A header that sorts says so with the cursor and with the arrow. Neither
          is a query — the rows are already here and the browser reorders them. */
-      .dbmcp-sql-table th.dbmcp-sql-sort {
+      .dbmcp-sql-table th.dbmcp-sql-sort,
+      .dbmcp-sql-headtable th.dbmcp-sql-sort {
         cursor: pointer;
         user-select: none;
       }
@@ -3704,6 +3807,16 @@
         .dbmcp-form-head {
           flex-wrap: wrap;
           row-gap: 4px;
+        }
+        /* A narrow panel does not need a second scroller inside the page: the
+           rows grow with the page instead of in a 520px window of their own,
+           and the floating button keeps the corner without covering text. */
+        .dbmcp-sql-scroll {
+          max-height: none;
+        }
+        .dbmcp-sql-top {
+          right: 12px;
+          bottom: 16px;
         }
       }
     `

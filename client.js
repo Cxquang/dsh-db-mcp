@@ -742,6 +742,7 @@ window.__ModuleLoader__.load({
         'sql.filter': 'Filter the rows',
         'sql.filterHint': 'Find it in any column',
         'sql.filtered': 'showing {shown} / {total} row(s)',
+        'sql.toTop': 'Back to top',
         'sql.totalRows': '{n} row(s) in total',
         'sql.foldCards': 'Fold all',
         'sql.foldCardsHint': 'Fold the answer from every source',
@@ -923,6 +924,8 @@ window.__ModuleLoader__.load({
         'schema.matching': '{n} match(es)',
         'schema.search': 'Filter tables',
         'schema.noMatch': 'No table matches this filter.',
+        'schema.columnSearch': 'Filter columns',
+        'schema.noColumnMatch': 'No column matches this filter.',
         'schema.defaultSchema': 'default schema',
         'schema.schemas': '{n} schema(s)',
         'schema.cutOff': 'Its tables come after the reply limit, so none are listed here.',
@@ -1647,6 +1650,7 @@ window.__ModuleLoader__.load({
         'sql.filter': '筛选行',
         'sql.filterHint': '在任何列里找',
         'sql.filtered': '显示 {shown} / {total} 行',
+        'sql.toTop': '回到顶部',
         'sql.totalRows': '共 {n} 行',
         'sql.foldCards': '折叠全部',
         'sql.foldCardsHint': '把每个数据源的结果都收起',
@@ -1827,6 +1831,8 @@ window.__ModuleLoader__.load({
         'schema.matching': '匹配 {n} 个',
         'schema.search': '过滤表名',
         'schema.noMatch': '没有匹配的表。',
+        'schema.columnSearch': '过滤列名',
+        'schema.noColumnMatch': '没有匹配的列。',
         'schema.defaultSchema': '默认模式',
         'schema.schemas': '{n} 个 schema',
         'schema.cutOff': '它的表排在返回上限之后，所以这里没有列出。',
@@ -3117,6 +3123,18 @@ window.__ModuleLoader__.load({
       }
       .dbmcp-schema-note {
         margin-top: 10px;
+      }
+      /* The column search over the grid: narrower than the grid so it reads as a
+         filter for the list under it, and the same field the table search uses. */
+      .dbmcp-schema-colfilter {
+        margin-top: 8px;
+        max-width: 240px;
+      }
+      .dbmcp-schema-colfilter .dbmcp-input {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 4px 8px;
+        font-size: 12px;
       }
       .dbmcp-mono {
         font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -4706,25 +4724,115 @@ window.__ModuleLoader__.load({
       .dbmcp-sql-table th,
       .dbmcp-sql-table td,
       .dbmcp-sql-own-table th,
-      .dbmcp-sql-own-table td {
+      .dbmcp-sql-own-table td,
+      .dbmcp-sql-headtable th {
         text-align: left;
         padding: 3px 8px;
         border-bottom: 1px solid var(--dsw-alias-border-l1);
         white-space: nowrap;
       }
       .dbmcp-sql-table th,
-      .dbmcp-sql-own-table th {
+      .dbmcp-sql-own-table th,
+      .dbmcp-sql-headtable th {
         font-weight: 600;
         color: var(--dsw-alias-label-secondary);
         background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
       }
       /* A result is as wide as the statement asked for, and the card is not
          going to grow to fit it: a select-all over a wide table would push the
-         rightmost columns off the panel edge. The wrapper scrolls instead, the
-         same way the schema grid does. */
+         rightmost columns off the panel edge. The wrapper itself never scrolls
+         sideways — the rows and the header live in two clips with one bar
+         between them — so it only rounds the corners. */
       .dbmcp-sql-tablewrap {
-        overflow-x: auto;
         border-radius: 10px;
+      }
+      /* The header clip. It holds the header table, never scrolls up, and its
+         margin is set by the script to the body's vertical-scrollbar width, so
+         its client width equals the body's viewport width. The clip does scroll
+         sideways (overflow hidden still accepts a scrollLeft), driven by the
+         bar below it, and it is what makes position: sticky on the pinned
+         header cell resolve to this box. */
+      .dbmcp-sql-headwrap {
+        overflow: hidden;
+        border-radius: 10px 10px 0 0;
+      }
+      /* A header that sorts says so with the cursor and with the arrow. Neither
+         is a query — the rows are already here and the browser reorders them. */
+      .dbmcp-sql-headtable {
+        width: 100%;
+        border-collapse: collapse;
+        table-layout: fixed;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+      .dbmcp-sql-headtable th {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      /* The one horizontal scrollbar of a result table, directly under its
+         header. Its spacer is as wide as the body table; the browser draws the
+         native bar under that spacer and the script keeps the header clip and
+         the body scroller on the same offset as this bar. */
+      .dbmcp-sql-hscroll {
+        overflow-x: auto;
+        overflow-y: hidden;
+        line-height: 0;
+      }
+      .dbmcp-sql-hscroll-in {
+        height: 1px;
+      }
+      /* The rows. Its own horizontal bar is hidden (the bar above is the only
+         one), while its vertical bar is what the header's gutter reserves. */
+      .dbmcp-sql-scroll {
+        overflow-x: hidden;
+        overflow-y: auto;
+        max-height: 520px;
+        border-radius: 0 0 10px 10px;
+      }
+      /* The provenance column stays pinned at the left edge while the rest of
+         a wide row scrolls under it. A sticky cell needs an opaque background:
+         the theme's layer tokens can be translucent over a wallpaper, so the
+         pin uses the recess the theme code derives as the canvas flattened
+         against the floor. The inset shadow draws the seam the pin crosses. */
+      .dbmcp-sql-table .dbmcp-sql-pin,
+      .dbmcp-sql-headtable .dbmcp-sql-pin {
+        position: sticky;
+        left: 0;
+      }
+      .dbmcp-sql-table .dbmcp-sql-pin {
+        z-index: 2;
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
+        box-shadow: inset -1px 0 0 var(--dsw-alias-border-l1);
+      }
+      .dbmcp-sql-headtable th.dbmcp-sql-pin {
+        z-index: 3;
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
+        box-shadow: inset -1px 0 0 var(--dsw-alias-border-l1);
+      }
+      /* The back-to-top button floats out once the reader has scrolled past a
+         screen of rows; it sits over the corner of the panel, not in the flow. */
+      .dbmcp-sql-top {
+        position: fixed;
+        right: 22px;
+        bottom: 26px;
+        z-index: 20;
+        padding: 5px 11px;
+        border: 1px solid var(--dsw-alias-border-l2);
+        border-radius: 999px;
+        background: var(--dbmcp-recess, var(--dsw-alias-bg-base));
+        color: var(--dsw-alias-label-primary);
+        font-size: 11.5px;
+        line-height: 1.4;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+        cursor: pointer;
+      }
+      .dbmcp-sql-top:hover {
+        border-color: var(--dsw-alias-brand-primary);
+        color: var(--dsw-alias-brand-primary);
+      }
+      .dbmcp-sql-top:focus-visible {
+        outline: 2px solid var(--dsw-alias-brand-primary);
+        outline-offset: 1px;
       }
       /* One source, one answer, one block. The cards used to sit flush against
          each other with no edge of their own, so the second source's id read as
@@ -4757,7 +4865,8 @@ window.__ModuleLoader__.load({
       }
       /* A header that sorts says so with the cursor and with the arrow. Neither
          is a query — the rows are already here and the browser reorders them. */
-      .dbmcp-sql-table th.dbmcp-sql-sort {
+      .dbmcp-sql-table th.dbmcp-sql-sort,
+      .dbmcp-sql-headtable th.dbmcp-sql-sort {
         cursor: pointer;
         user-select: none;
       }
@@ -5614,6 +5723,16 @@ window.__ModuleLoader__.load({
         .dbmcp-form-head {
           flex-wrap: wrap;
           row-gap: 4px;
+        }
+        /* A narrow panel does not need a second scroller inside the page: the
+           rows grow with the page instead of in a 520px window of their own,
+           and the floating button keeps the corner without covering text. */
+        .dbmcp-sql-scroll {
+          max-height: none;
+        }
+        .dbmcp-sql-top {
+          right: 12px;
+          bottom: 16px;
         }
       }
     `
@@ -6494,6 +6613,21 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Whether the result table has been scrolled past one screen of rows.
+     *
+     * The back-to-top button floats out only after that much: below the first
+     * screen the header is still right there and a floating button would be a
+     * control for a trip the reader can make by looking up. `scrollTop` equals
+     * `clientHeight` at exactly one scrolled screen, which is not yet past it.
+     */
+    function sqlTopVisible(scrollTop, viewHeight) {
+      const top = Number(scrollTop)
+      const view = Number(viewHeight)
+      if (!Number.isFinite(top) || !Number.isFinite(view)) return false
+      return top > view
+    }
+
+    /**
      * The tint each source wears, as `dbmcp-src-<n>` with n in 1..5.
      *
      * The index is the source's place in `result.sources`, so a source keeps the
@@ -6530,6 +6664,52 @@ window.__ModuleLoader__.load({
      * columns off the panel edge instead of scrolling.
      */
     function DataTable(props) {
+      /* A result table has to stay readable when it is taller and wider than the
+         card. Its header sits in a clip that never scrolls up — the rows pass
+         underneath it inside the scroller below — and the only sideways control
+         is one scrollbar drawn between the two. The clip, the bar and the body
+         are three scroll ports; these refs are what the handlers move together.
+         `headWidths` is measured from the drawn body cells, so the header's
+         columns cannot drift from the body's, and `gutter` is the width of the
+         body's vertical scrollbar, reserved on the header clip so both clips
+         end at the same pixel. `flow` sizes the bar's thumb to the whole table
+         and is what the bar's inner spacer is drawn from. `lifted` is whether
+         the reader has scrolled past one screen of rows, when the back-to-top
+         button floats out. */
+      const scrollRef = React.useRef(null)
+      const headWrapRef = React.useRef(null)
+      const barRef = React.useRef(null)
+      const bodyRef = React.useRef(null)
+      const [headWidths, setHeadWidths] = React.useState([])
+      const [gutter, setGutter] = React.useState(0)
+      const [flow, setFlow] = React.useState({ scroll: 0, view: 0 })
+      const [lifted, setLifted] = React.useState(false)
+      const measure = React.useCallback(() => {
+        const scroller = scrollRef.current
+        const table = bodyRef.current
+        if (!scroller || !table) return
+        const firstRow = table.querySelector ? table.querySelector('tbody > tr') : null
+        const cells = firstRow ? Array.from(firstRow.children || []) : []
+        const widths = cells.map((cell) => {
+          const box = cell.getBoundingClientRect ? cell.getBoundingClientRect() : null
+          return box ? Math.round(box.width * 100) / 100 : 0
+        })
+        setHeadWidths((prev) =>
+          prev.length === widths.length && prev.every((width, at) => Math.abs(width - widths[at]) < 0.5) ? prev : widths,
+        )
+        const barWidth = Math.max(0, scroller.offsetWidth - scroller.clientWidth)
+        setGutter((prev) => (prev === barWidth ? prev : barWidth))
+        const total = table.scrollWidth || 0
+        const viewWidth = scroller.clientWidth || 0
+        setFlow((prev) => (prev.scroll === total && prev.view === viewWidth ? prev : { scroll: total, view: viewWidth }))
+        const left = scroller.scrollLeft
+        const headWrap = headWrapRef.current
+        if (headWrap && headWrap.scrollLeft !== left) headWrap.scrollLeft = left
+        if (barRef.current && barRef.current.scrollLeft !== left) barRef.current.scrollLeft = left
+      }, [])
+      React.useEffect(() => {
+        measure()
+      })
       const columns = Array.isArray(props.columns) ? props.columns : []
       const rows = Array.isArray(props.rows) ? props.rows : []
       const sourceIds = Array.isArray(props.sourceIds) ? props.sourceIds : null
@@ -6561,6 +6741,38 @@ window.__ModuleLoader__.load({
         return { key: '', descending: false }
       }
       const view = sqlVisible(columns, rows, sourceIds, filter, sort)
+      /* All three ports follow each other. The bar is the one a reader drags,
+         so it leads; the body's own sideways scroll is hidden but a trackpad
+         can still move it, so it leads too. The header clip only ever follows. */
+      const followHead = (left) => {
+        const headWrap = headWrapRef.current
+        if (headWrap && headWrap.scrollLeft !== left) headWrap.scrollLeft = left
+      }
+      const onBarScroll = () => {
+        const bar = barRef.current
+        if (!bar) return
+        const left = bar.scrollLeft
+        const scroller = scrollRef.current
+        if (scroller && scroller.scrollLeft !== left) scroller.scrollLeft = left
+        followHead(left)
+      }
+      const onBodyScroll = () => {
+        const scroller = scrollRef.current
+        if (!scroller) return
+        const left = scroller.scrollLeft
+        const bar = barRef.current
+        if (bar && bar.scrollLeft !== left) bar.scrollLeft = left
+        followHead(left)
+        setLifted(sqlTopVisible(scroller.scrollTop, scroller.clientHeight))
+      }
+      const toTop = () => {
+        const scroller = scrollRef.current
+        if (scroller) {
+          if (typeof scroller.scrollTo === 'function') scroller.scrollTo({ top: 0, behavior: 'smooth' })
+          else scroller.scrollTop = 0
+        }
+        setLifted(false)
+      }
       /* A mouse is not the only way to press a header. Keyboard readers reach the
          cell only when it is focusable and says it is a button, so those two
          props are conditional on the same thing the click is: a caller that
@@ -6583,12 +6795,12 @@ window.__ModuleLoader__.load({
       /* `h` is `React.createElement`: extra children are extra arguments, never
          an array, so the label and the arrow are two more arguments of the same
          call. A header carries no box: the needle lives once, above the table. */
-      const head = (key) =>
+      const head = (key, pinned) =>
         h(
           'th',
           {
             key: `h-${key}`,
-            className: 'dbmcp-sql-sort',
+            className: 'dbmcp-sql-sort' + (pinned ? ' dbmcp-sql-pin' : ''),
             'aria-sort': sort.key === key ? (sort.descending ? 'descending' : 'ascending') : 'none',
             onClick: onSort ? () => onSort(cycle(key)) : undefined,
             ...headKeys(key),
@@ -6611,10 +6823,12 @@ window.__ModuleLoader__.load({
         const tint = Number.isInteger(num) && num >= 1 && num <= 5 ? num : 1
         return h(
           'td',
-          { key: 'source' },
+          { key: 'source', className: 'dbmcp-sql-pin' },
           h('span', { className: `dbmcp-src-tag dbmcp-src-${tint}` }, h('span', { className: 'dbmcp-src-dot' }), id),
         )
       }
+      const pinned = Boolean(sourceIds)
+      const totalWidth = headWidths.reduce((sum, width) => sum + width, 0)
       return h(
         'div',
         { className: 'dbmcp-sql-tablewrap' },
@@ -6642,23 +6856,82 @@ window.__ModuleLoader__.load({
         view.shown !== rows.length
           ? h('p', { className: 'dbmcp-hint' }, fmt(t('sql.filtered'), { shown: view.shown, total: rows.length }))
           : null,
+        /* The header, clipped to the body's viewport. The margin is exactly the
+           width of the body's vertical scrollbar: without it the header clip is
+           the full card wide while the body's view is the bar narrower, and the
+           two would scroll different distances. */
         h(
-          'table',
-          { className: props.className },
-          h('thead', null, h('tr', null, keys.map((key) => head(key)))),
+          'div',
+          {
+            key: 'headwrap',
+            className: 'dbmcp-sql-headwrap',
+            ref: headWrapRef,
+            style: gutter ? { marginRight: `${gutter}px` } : undefined,
+          },
           h(
-            'tbody',
-            null,
-            view.order.map((at) =>
-              h(
-                'tr',
-                { key: `r-${at}` },
-                sourceIds ? sourceCell(at) : null,
-                columns.map((column, cellAt) => h('td', { key: `c-${cellAt}` }, tableCell(rows[at] && rows[at][cellAt]))),
+            'table',
+            {
+              className: 'dbmcp-sql-headtable',
+              style: totalWidth ? { width: `${totalWidth}px` } : undefined,
+            },
+            headWidths.length
+              ? h(
+                  'colgroup',
+                  null,
+                  headWidths.map((width, at) => h('col', { key: `col-${at}`, style: { width: `${width}px` } })),
+                )
+              : null,
+            h('thead', null, h('tr', null, keys.map((key, at) => head(key, pinned && at === 0)))),
+          ),
+        ),
+        /* The one sideways control. Its spacer is as wide as the body table's
+           scroll width, so the thumb spans the whole table and the native
+           scrollbar draws itself below the header. The body's own x bar is
+           hidden; whatever moves this bar moves the header and the rows too. */
+        h(
+          'div',
+          {
+            key: 'hscroll',
+            className: 'dbmcp-sql-hscroll',
+            ref: barRef,
+            onScroll: onBarScroll,
+            'aria-hidden': 'true',
+          },
+          h('div', {
+            className: 'dbmcp-sql-hscroll-in',
+            style: flow.scroll ? { width: `${Math.ceil(flow.scroll)}px` } : undefined,
+          }),
+        ),
+        /* The rows, in the vertical scroller. `overflow-y: auto` is what puts a
+           scrollbar in this box, and the header clip above reserves its width. */
+        h(
+          'div',
+          {
+            key: 'scroll',
+            className: 'dbmcp-sql-scroll',
+            ref: scrollRef,
+            onScroll: onBodyScroll,
+          },
+          h(
+            'table',
+            { className: props.className, ref: bodyRef },
+            h(
+              'tbody',
+              null,
+              view.order.map((at) =>
+                h(
+                  'tr',
+                  { key: `r-${at}` },
+                  sourceIds ? sourceCell(at) : null,
+                  columns.map((column, cellAt) => h('td', { key: `c-${cellAt}` }, tableCell(rows[at] && rows[at][cellAt]))),
+                ),
               ),
             ),
           ),
         ),
+        lifted
+          ? h('button', { key: 'top', type: 'button', className: 'dbmcp-sql-top', onClick: toTop }, '↑ ' + t('sql.toTop'))
+          : null,
       )
     }
 
@@ -6811,10 +7084,32 @@ window.__ModuleLoader__.load({
         const raw = String(match[2] || '').replace(/"/g, '')
         const name = raw.includes('.') ? raw.slice(raw.lastIndexOf('.') + 1) : raw
         const alias = String(match[3] || match[4] || '')
-        found.push({ name, alias: SQL_NOT_AN_ALIAS.has(alias.toLowerCase()) ? '' : alias })
+        const entry = { name, alias: SQL_NOT_AN_ALIAS.has(alias.toLowerCase()) ? '' : alias }
+        /* A written schema (`from sales.orders`) is kept so resolution picks
+           that schema's table when another schema holds a table of the same
+           name. Statements without one keep the shape they always had. */
+        if (raw.includes('.')) entry.schema = raw.slice(0, raw.lastIndexOf('.'))
+        found.push(entry)
         match = pattern.exec(blanked)
       }
       return found
+    }
+
+    /* A cached table name is written the way its engine writes it: SQLite keeps
+       `orders`, PostgreSQL-style engines `sales.orders`. A statement's scope
+       names the table without its schema, so comparing whole names would make
+       `from orders` resolve to nothing as soon as any source reports a schema. */
+    function sqlBareTable(name) {
+      const text = String(name === null || name === undefined ? '' : name)
+      const dot = text.lastIndexOf('.')
+      return dot < 0 ? text : text.slice(dot + 1)
+    }
+
+    /* The schema part of a cached name, or '' when it carries none. */
+    function sqlTableOwner(name) {
+      const text = String(name === null || name === undefined ? '' : name)
+      const dot = text.lastIndexOf('.')
+      return dot < 0 ? '' : text.slice(0, dot)
     }
 
     /**
@@ -6830,17 +7125,29 @@ window.__ModuleLoader__.load({
       if (!ids.length) return []
       const out = []
       for (const entry of Array.isArray(scope) ? scope : []) {
-        const wanted = String((entry && entry.name) || '').toLowerCase()
+        const wanted = sqlBareTable((entry && entry.name) || '').toLowerCase()
         if (!wanted) continue
-        const holding = ids.filter((id) => {
+        const owner = String((entry && entry.schema) || '').toLowerCase()
+        const named = (id) => {
           const tables = sources[id] && Array.isArray(sources[id].tables) ? sources[id].tables : []
-          return tables.some((table) => String((table && table.name) || '').toLowerCase() === wanted)
-        })
+          return tables.filter((table) => sqlBareTable((table && table.name) || '').toLowerCase() === wanted)
+        }
+        let holding = ids.filter((id) => named(id).length > 0)
         if (!holding.length) continue
+        if (owner) {
+          /* `from sales.orders` means that schema's table. When the catalog
+             also knows `archive.orders`, taking the first bare match would
+             read another table's columns. */
+          const owned = holding.filter((id) =>
+            named(id).some((table) => sqlTableOwner(table && table.name).toLowerCase() === owner),
+          )
+          if (owned.length) holding = owned
+        }
         const spelled = (() => {
           for (const id of holding) {
-            const tables = sources[id].tables || []
-            const hit = tables.find((table) => String((table && table.name) || '').toLowerCase() === wanted)
+            const tables = named(id)
+            const hit =
+              (owner && tables.find((table) => sqlTableOwner(table && table.name).toLowerCase() === owner)) || tables[0]
             if (hit) return String(hit.name)
           }
           return entry.name
@@ -6912,7 +7219,8 @@ window.__ModuleLoader__.load({
         ? scope.find(
             (entry) =>
               entry.alias.toLowerCase() === at.qualifier.toLowerCase() ||
-              entry.name.toLowerCase() === at.qualifier.toLowerCase(),
+              entry.name.toLowerCase() === at.qualifier.toLowerCase() ||
+              sqlBareTable(entry.name).toLowerCase() === at.qualifier.toLowerCase(),
           ) || null
         : null
       const tables = target ? [target] : at.qualifier ? [] : scope
@@ -9455,6 +9763,25 @@ function groupTables(tables) {
     }
 
     /**
+     * The columns of one table narrowed by what the reader typed over the grid.
+     *
+     * Matching is name first and type too — someone hunting every `timestamp`
+     * column should not have to know its name — and is case-insensitive on
+     * both. A blank needle is no needle: the whole list comes back untouched,
+     * which is what the grid draws before anyone types and after they clear.
+     */
+    function filterColumns(columns, needle) {
+      const list = Array.isArray(columns) ? columns : []
+      const query = String(needle === null || needle === undefined ? '' : needle).trim().toLowerCase()
+      if (!query) return list
+      return list.filter((column) => {
+        const name = String((column && column.name) || '').toLowerCase()
+        const type = String((column && column.type) || '').toLowerCase()
+        return name.includes(query) || type.includes(query)
+      })
+    }
+
+    /**
      * The schema tree to draw: the groups the reply carried, plus a header for
      * every schema the catalog named that no listed table belongs to.
      *
@@ -9818,6 +10145,11 @@ function groupTables(tables) {
       const [error, setError] = React.useState(null)
       const [busy, setBusy] = React.useState(true)
       const [filter, setFilter] = React.useState('')
+      /* The column grid has a search of its own, separate from the table-name
+         filter on the left: a table can be found by name and still have sixty
+         columns, and narrowing one must not narrow the other. It belongs to
+         the table that was picked, so choosing another table clears it. */
+      const [columnFilter, setColumnFilter] = React.useState('')
       /* Which groups are open, by schema name. Empty is the welcome state: the
          page opens with every group shut, because the rail's job on arrival is to
          list the schemas, and a catalogue can hold more tables than anyone wants
@@ -9886,6 +10218,7 @@ function groupTables(tables) {
       const pickedName = picked ? picked.name : ''
 
       React.useEffect(() => {
+        setColumnFilter('')
         if (!picked) {
           setDetail(null)
           return undefined
@@ -9918,6 +10251,7 @@ function groupTables(tables) {
       const needle = filter.trim().toLowerCase()
       const visible = filterSchemaGroups(groupsWithEmpties, needle)
       const visibleCount = visible.reduce((sum, [, items]) => sum + items.length, 0)
+      const columnShown = detail && Array.isArray(detail.columns) ? filterColumns(detail.columns, columnFilter) : []
       const groupLabel = (schema) => (schema ? schema : t('schema.defaultSchema'))
 
       const side = h(
@@ -10089,42 +10423,58 @@ function groupTables(tables) {
                           ),
                           h('span', { className: 'dbmcp-hint' }, fmt(t('schema.columns'), { n: (detail.columns || []).length })),
                         ),
+                        /* One field over the grid for the columns of this table.
+                           The name is the obvious key, but a reader looking for
+                           every timestamp column types the type; matching name or
+                           type without case is the rule `filterColumns` keeps. */
                         h(
                           'div',
-                          { className: 'dbmcp-schema-tablewrap' },
-                          h(
-                            'table',
-                            { className: 'dbmcp-schema-tablegrid' },
-                            h(
-                              'thead',
-                              null,
+                          { className: 'dbmcp-schema-colfilter' },
+                          h(TextInput, {
+                            value: columnFilter,
+                            placeholder: t('schema.columnSearch'),
+                            label: t('schema.columnSearch'),
+                            onChange: setColumnFilter,
+                          }),
+                        ),
+                        columnShown.length === 0
+                          ? h('div', { className: 'dbmcp-empty' }, t('schema.noColumnMatch'))
+                          : h(
+                              'div',
+                              { className: 'dbmcp-schema-tablewrap' },
                               h(
-                                'tr',
-                                null,
-                                h('th', null, t('schema.column')),
-                                h('th', null, t('schema.type')),
-                                h('th', null, t('schema.nullable')),
-                                h('th', null, t('schema.default')),
-                                h('th', null, t('schema.pk')),
-                              ),
-                            ),
-                            h(
-                              'tbody',
-                              null,
-                              (detail.columns || []).map((column) =>
+                                'table',
+                                { className: 'dbmcp-schema-tablegrid' },
                                 h(
-                                  'tr',
-                                  { key: column.name },
-                                  h('td', null, column.name),
-                                  h('td', { className: 'dbmcp-mono' }, column.type || ''),
-                                  h('td', null, column.nullable ? t('schema.yes') : t('schema.no')),
-                                  h('td', { className: 'dbmcp-mono' }, column.default === null || column.default === undefined ? '' : String(column.default)),
-                                  h('td', null, column.primaryKey ? '●' : ''),
+                                  'thead',
+                                  null,
+                                  h(
+                                    'tr',
+                                    null,
+                                    h('th', null, t('schema.column')),
+                                    h('th', null, t('schema.type')),
+                                    h('th', null, t('schema.nullable')),
+                                    h('th', null, t('schema.default')),
+                                    h('th', null, t('schema.pk')),
+                                  ),
+                                ),
+                                h(
+                                  'tbody',
+                                  null,
+                                  columnShown.map((column) =>
+                                    h(
+                                      'tr',
+                                      { key: column.name },
+                                      h('td', null, column.name),
+                                      h('td', { className: 'dbmcp-mono' }, column.type || ''),
+                                      h('td', null, column.nullable ? t('schema.yes') : t('schema.no')),
+                                      h('td', { className: 'dbmcp-mono' }, column.default === null || column.default === undefined ? '' : String(column.default)),
+                                      h('td', null, column.primaryKey ? '●' : ''),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        ),
                         h('div', { className: 'dbmcp-hint dbmcp-schema-note' }, t('schema.readonlyNote')),
                       )
                     : null,
@@ -18669,6 +19019,7 @@ function groupTables(tables) {
         mergeSchemaGroups,
         filterSchemaGroups,
         tableMatches,
+        filterColumns,
         connectionMatches,
         /* Scene join suggestions: pure, so the offline tests can check every case. */
         foldName,
@@ -18703,6 +19054,8 @@ function groupTables(tables) {
         sqlWordAt,
         sqlScope,
         sqlResolvable,
+        sqlBareTable,
+        sqlTableOwner,
         sqlBlankLiterals,
         /* What the dropdown offers, and the vocabulary it offers from. */
         sqlRank,
@@ -18728,6 +19081,7 @@ function groupTables(tables) {
            the rules are testable without a browser. */
         sqlCompare,
         sqlVisible,
+        sqlTopVisible,
         /* Where an accepted completion leaves the caret. The React tests cannot
            reach a real textarea, so the rule is a function that takes the box it
            should move and a stub can stand in for it. */

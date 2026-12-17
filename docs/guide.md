@@ -350,6 +350,10 @@ than anyone wants to scroll past. What you open is remembered for that source, s
 the next visit starts where this one ended; **Collapse all** and **Expand all**
 move the whole tree at once, and expand-all only opens the groups the filter left
 on screen. The filter box above the tree matches table names and schema names. The
+selected table's column grid has a filter of its own above it, matching column names
+and types; it is separate from the tree filter, and choosing another table clears it,
+so a table with hundreds of columns can be narrowed without hiding the table you are
+choosing next. The
 controller sends the table's schema along with its name, so two tables with the
 same name in different schemas stay distinct. It is served by `GET /schema`,
 which only forwards `list_tables` / `describe_table` to the MCP server — the page
@@ -431,7 +435,12 @@ into the search box above the table to narrow it to the rows where any column co
 what you typed. Both are done in
 the browser over rows already on screen, so neither asks the sources again, and a new
 result starts with neither. When the merged rows came from more than one source, the
-first column names the source each row came from. When there is no table at all the page
+first column names the source each row came from, and it is pinned to the left edge so
+it stays in view while the rest of a wide row scrolls sideways. The header row stays
+above a tall result while the rows scroll under it, and a wide table has one horizontal
+scrollbar between the header and the rows that moves both together. After a screenful
+of rows a **Back to top** button appears at the bottom right; in a narrow panel the
+table grows with the page instead of scrolling in a box of its own. When there is no table at all the page
 says **No merged table** and gives the reason, which is usually drift: the shards did not
 return the same columns. If you ticked more than one source and the statement changes
 data, a checkbox appears first — *I know these sources share no transaction* — and the

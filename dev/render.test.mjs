@@ -1065,6 +1065,83 @@ check(
   /for \(const \[schema\] of visible\) if \(!next\.includes\(schema\)\) next\.push\(schema\)/.test(schemaFold),
 )
 
+/* The column grid narrows by a typed substring: a table with hundreds of
+   columns is otherwise a wall to scroll through. The rule is one pure function
+   over the column list — name or type, case folded, surrounding spaces
+   dropped — and the view only has to feed it the typed text and the detail it
+   already fetched. */
+const { filterColumns } = mod.__test
+const schemaCols = [
+  { name: 'id', type: 'bigint' },
+  { name: 'created_at', type: 'timestamp without time zone' },
+  { name: 'amount', type: 'numeric(12,2)' },
+  { name: 'account_no', type: 'character varying(32)' },
+]
+const colNames = (list) => list.map((item) => item.name).join(',')
+check('schema filter: an empty filter shows every column', filterColumns(schemaCols, '').length === 4 && filterColumns(schemaCols, '   ').length === 4)
+check(
+  'schema filter: there is nothing to filter when the detail has no columns',
+  filterColumns(undefined, 'x').length === 0 && filterColumns(null, '').length === 0,
+)
+check(
+  'schema filter: a name match ignores case',
+  colNames(filterColumns(schemaCols, 'ACCOUNT')) === 'account_no',
+  colNames(filterColumns(schemaCols, 'ACCOUNT')),
+)
+check(
+  'schema filter: surrounding spaces are not part of the name',
+  colNames(filterColumns(schemaCols, '  amount ')) === 'amount',
+  colNames(filterColumns(schemaCols, '  amount ')),
+)
+check(
+  'schema filter: the type is searched too',
+  colNames(filterColumns(schemaCols, 'TIME')) === 'created_at' && colNames(filterColumns(schemaCols, 'varying')) === 'account_no',
+  colNames(filterColumns(schemaCols, 'TIME')),
+)
+check(
+  'schema filter: no match is an empty list, not an error',
+  filterColumns(schemaCols, 'zzz').length === 0,
+)
+check(
+  'schema filter: the fetched column list is left as it was',
+  schemaCols.length === 4 && colNames(schemaCols) === 'id,created_at,amount,account_no',
+)
+check(
+  'schema filter: the page feeds the typed text and the loaded detail into that rule',
+  /const \[columnFilter, setColumnFilter\] = React\.useState\(''\)/.test(schemaFold) &&
+    /setColumnFilter\(''\)/.test(schemaFold) &&
+    /const columnShown = detail && Array\.isArray\(detail\.columns\) \? filterColumns\(detail\.columns, columnFilter\) : \[\]/.test(schemaFold) &&
+    /columnShown\.map\(/.test(schemaFold) &&
+    !/detail\.columns\.map\(/.test(schemaFold.slice(schemaFold.indexOf('schema-tablegrid'))),
+  schemaFold.slice(schemaFold.indexOf('columnShown') - 120, schemaFold.indexOf('columnShown') + 160),
+)
+check(
+  'schema filter: the box is labelled, sits above the grid, and speaks both languages',
+  /className: 'dbmcp-schema-colfilter'/.test(schemaFold) &&
+    /t\('schema\.columnSearch'\)/.test(schemaFold) &&
+    /onChange: setColumnFilter/.test(schemaFold) &&
+    /t\('schema\.noColumnMatch'\)/.test(schemaFold) &&
+    /'schema\.columnSearch': 'Filter columns'/.test(source) &&
+    /'schema\.columnSearch': '过滤列名'/.test(source) &&
+    /'schema\.noColumnMatch': '没有匹配的列。'/.test(source),
+)
+check(
+  'schema filter: searching a second table starts empty, not with the last table\'s text',
+  (() => {
+    const opening = /React\.useEffect\(\(\) => \{\s*\n\s*setColumnFilter\(''\)/.exec(schemaFold)
+    if (!opening) return false
+    /* The clearing effect is the one that loads the picked table's detail: it
+       still ends on the picked schema/table/source dependency list. */
+    return /\[pickedSchema, pickedName, source\.id\]\)/.test(schemaFold.slice(opening.index, opening.index + 1200))
+  })(),
+)
+const colFilterCss = (source.match(/\.dbmcp-schema-colfilter \{([^}]*)\}/) || [])[1] || ''
+check(
+  'schema filter: the box is narrow enough to read as a filter, not a form field',
+  /max-width: 240px/.test(colFilterCss) && /margin-top: 8px/.test(colFilterCss),
+  colFilterCss,
+)
+
 // A deleted source cannot come back, so its fold state must not outlive it and
 // reopen a group of whatever takes the id next.
 check(
@@ -5055,11 +5132,144 @@ if (typeof SqlPanel !== 'function') {
      scrolls, the way the schema grid's does, instead of pushing columns off
      the panel edge. */
   const sqlWrapRule = (source.match(/\.dbmcp-sql-tablewrap \{([^}]*)\}/) || [])[1] || ''
-  check('sql page: a wide result scrolls instead of overflowing', /overflow-x: auto/.test(sqlWrapRule), sqlWrapRule)
+  check('sql page: the wrapper itself does not scroll sideways', !/overflow-x: auto/.test(sqlWrapRule), sqlWrapRule)
+  /* The header stays put and the rows scroll under it. That takes three boxes:
+     a clip holding the header table, the rows' own vertical scroller, and one
+     horizontal bar between them. Each is checked for the overflow that makes it
+     what it is, because a rule without it silently collapses back to a plain
+     overflowing table. */
+  const sqlHeadWrapRule = (source.match(/\.dbmcp-sql-headwrap \{([^}]*)\}/) || [])[1] || ''
+  check('sql page: the header clip never scrolls up and hides its own bars', /overflow: hidden/.test(sqlHeadWrapRule), sqlHeadWrapRule)
+  const sqlHeadTableRule = (source.match(/\.dbmcp-sql-headtable \{([^}]*)\}/) || [])[1] || ''
+  check(
+    'sql page: the header table is the same table with fixed columns',
+    /table-layout: fixed/.test(sqlHeadTableRule) && /border-collapse: collapse/.test(sqlHeadTableRule) && /font-size: 12px/.test(sqlHeadTableRule),
+    sqlHeadTableRule,
+  )
+  const sqlScrollRule = (source.match(/\.dbmcp-sql-scroll \{([^}]*)\}/) || [])[1] || ''
+  check(
+    'sql page: the rows scroll vertically in their own box, sideways hidden',
+    /overflow-y: auto/.test(sqlScrollRule) && /overflow-x: hidden/.test(sqlScrollRule),
+    sqlScrollRule,
+  )
+  check('sql page: a tall result stops at a screen height', /max-height: 520px/.test(sqlScrollRule), sqlScrollRule)
+  const sqlBarRule = (source.match(/\.dbmcp-sql-hscroll \{([^}]*)\}/) || [])[1] || ''
+  check(
+    'sql page: the one horizontal scrollbar is an element of its own',
+    /overflow-x: auto/.test(sqlBarRule) && /overflow-y: hidden/.test(sqlBarRule),
+    sqlBarRule,
+  )
+  const sqlBarInRule = (source.match(/\.dbmcp-sql-hscroll-in \{([^}]*)\}/) || [])[1] || ''
+  check(
+    'sql page: the horizontal bar gets its span from a spacer, not from the rows',
+    /height: 1px/.test(sqlBarInRule),
+    sqlBarInRule,
+  )
+  /* The narrow-panel query drops the inner height so the table grows with the
+     page instead of in a 520px window of its own. */
+  check(
+    'sql page: a narrow panel lets the rows grow with the page',
+    /@container \(max-width: 560px\) \{[\s\S]*\.dbmcp-sql-scroll \{\s*\n\s*max-height: none;/.test(source),
+    'the narrow query does not lift the sql scroll cap',
+  )
   check(
     'sql page: the table is drawn inside that wrapper',
     collect(fanTree, (node) => node.props.className === 'dbmcp-sql-tablewrap').length === 1,
     String(collect(fanTree, (node) => node.props.className === 'dbmcp-sql-tablewrap').length),
+  )
+  /* Which box holds what. The header cells live only in the header table, which
+     sits outside the rows' scroller; the rows' own table carries no header. If
+     the header were still inside the scroller it would scroll away with the
+     rows, and the whole structure would be for nothing. */
+  const headWrapNodes = collect(fanTree, (node) => node.props.className === 'dbmcp-sql-headwrap')
+  const scrollNodes = collect(fanTree, (node) => node.props.className === 'dbmcp-sql-scroll')
+  const barNodes = collect(fanTree, (node) => node.props.className === 'dbmcp-sql-hscroll')
+  const headerTable = collect(fanTree, (node) => node.type === 'table' && node.props.className === 'dbmcp-sql-headtable')[0]
+  check(
+    'sql page: one header clip, one bar, one row scroller',
+    headWrapNodes.length === 1 && scrollNodes.length === 1 && barNodes.length === 1,
+    `${headWrapNodes.length}/${barNodes.length}/${scrollNodes.length}`,
+  )
+  check(
+    'sql page: the header row lives in the header table, not in the scrolling rows',
+    Boolean(headerTable) &&
+    collect(headerTable, (node) => node.type === 'th').length >= 1 &&
+      scrollNodes.length === 1 &&
+      collect(scrollNodes[0], (node) => node.type === 'th').length === 0 &&
+      collect(scrollNodes[0], (node) => node.type === 'thead').length === 0,
+    headerTable ? `${collect(headerTable, (node) => node.type === 'th').length} header cells` : 'no header table',
+  )
+  check(
+    'sql page: the horizontal bar sits between the header clip and the row scroller',
+    Boolean(headWrapNodes[0]) &&
+      Boolean(scrollNodes[0]) &&
+      Boolean(barNodes[0]) &&
+      collect(headWrapNodes[0], (node) => node === barNodes[0] || node === scrollNodes[0]).length === 0 &&
+      collect(barNodes[0], (node) => node === scrollNodes[0] || node === headWrapNodes[0]).length === 0,
+  )
+  /* The header clip follows the bar sideways (that is what keeps the two tables
+     lined up), and the body follows it too; a handler that moved only its own
+     port would let the header run ahead of the rows. */
+  check(
+    'sql page: the bar moves the header clip and the row scroller together',
+    /const onBarScroll = [\s\S]{0,700}scroller\.scrollLeft = left[\s\S]{0,200}followHead\(left\)/.test(source) &&
+      /const onBodyScroll = [\s\S]{0,500}bar\.scrollLeft = left[\s\S]{0,200}followHead\(left\)/.test(source),
+  )
+  check(
+    'sql page: the header clip reserves exactly the body scrollbar width as its margin',
+    /className: 'dbmcp-sql-headwrap'[\s\S]{0,160}gutter \? \{ marginRight: `\$\{gutter\}px` \}/.test(source) &&
+      /scroller\.offsetWidth - scroller\.clientWidth/.test(source),
+  )
+  check(
+    'sql page: the header columns are measured from the drawn body cells',
+    /table\.querySelector\('tbody > tr'\)/.test(source) &&
+      /getBoundingClientRect/.test(source) &&
+      /className: 'dbmcp-sql-headtable'[\s\S]{0,220}width: `\$\{totalWidth\}px`/.test(source),
+  )
+  /* The back-to-top button: a rule that floats it over the corner, and the
+     pure rule that decides when it appears. */
+  const sqlTopRule = (source.match(/\.dbmcp-sql-top \{([^}]*)\}/) || [])[1] || ''
+  check(
+    'sql page: the back-to-top button floats over the corner',
+    /position: fixed/.test(sqlTopRule) && /right: \d+px/.test(sqlTopRule) && /bottom: \d+px/.test(sqlTopRule) && /z-index: \d+/.test(sqlTopRule),
+    sqlTopRule,
+  )
+  const { sqlTopVisible } = mod.__test
+  check(
+    'sql page: back to top appears only after scrolling past one screen of rows',
+    typeof sqlTopVisible === 'function' &&
+      sqlTopVisible(0, 400) === false &&
+      sqlTopVisible(400, 400) === false &&
+      sqlTopVisible(401, 400) === true &&
+      sqlTopVisible(1200, 400) === true &&
+      sqlTopVisible('abc', 400) === false &&
+      sqlTopVisible(500, 0) === true,
+    typeof sqlTopVisible === 'function' ? `${sqlTopVisible(400, 400)}/${sqlTopVisible(401, 400)}` : 'missing',
+  )
+  check(
+    'sql page: the button is drawn only while lifted and scrolls the rows back to the top',
+    /lifted\s*\n?\s*\? h\('button', \{ key: 'top', type: 'button', className: 'dbmcp-sql-top', onClick: toTop \}, '↑ ' \+ t\('sql\.toTop'\)\)/.test(source) &&
+      /scroller\.scrollTo\(\{ top: 0, behavior: 'smooth' \}\)/.test(source) &&
+      /setLifted\(sqlTopVisible\(scroller\.scrollTop, scroller\.clientHeight\)\)/.test(source),
+  )
+  /* The provenance column is pinned at the left of a wide row and must be
+     opaque while the rest slides under it. Sticky is checked on both the body
+     cell and the header cell, with the header on top (z-index 3) and the
+     background taken from the theme-aware solid recess, not a translucent
+     layer token. */
+  const pinStickRule = (source.match(/\.dbmcp-sql-table \.dbmcp-sql-pin,\s*\n\s*\.dbmcp-sql-headtable \.dbmcp-sql-pin \{([^}]*)\}/) || [])[1] || ''
+  check('sql page: the provenance column sticks to the left edge', /position: sticky/.test(pinStickRule) && /left: 0/.test(pinStickRule), pinStickRule)
+  const pinBodyRule = (source.match(/\.dbmcp-sql-table \.dbmcp-sql-pin \{([^}]*)\}/) || [])[1] || ''
+  check(
+    'sql page: the pinned cell is opaque under a translucent theme',
+    /background: var\(--dbmcp-recess, var\(--dsw-alias-bg-base\)\)/.test(pinBodyRule) && !/bg-layer-1/.test(pinBodyRule),
+    pinBodyRule,
+  )
+  const pinHeadRule = (source.match(/\.dbmcp-sql-headtable th\.dbmcp-sql-pin \{([^}]*)\}/) || [])[1] || ''
+  check(
+    'sql page: the pinned header cell sits above the scrolling cells',
+    /z-index: 3/.test(pinHeadRule) && /background: var\(--dbmcp-recess, var\(--dsw-alias-bg-base\)\)/.test(pinHeadRule),
+    pinHeadRule,
   )
 
   /* Sorting and filtering are the browser's job: the rows are already here, and
@@ -5148,7 +5358,7 @@ if (typeof SqlPanel !== 'function') {
      caret is in, which tables the statement names, and which of those the
      on-disk catalog actually knows. The dropdown and the fetch come later —
      these are the rules the rest of the feature stands on. */
-  const { sqlWordAt, sqlScope, sqlResolvable } = mod.__test
+  const { sqlWordAt, sqlScope, sqlResolvable, sqlBareTable, sqlTableOwner } = mod.__test
 
   check(
     'sql completion: the word is the prefix being typed',
@@ -5302,6 +5512,95 @@ if (typeof SqlPanel !== 'function') {
     'sql completion: no catalog resolves nothing',
     sqlResolvable(sqlScope('from stock_move'), null).length === 0,
     JSON.stringify(sqlResolvable(sqlScope('from stock_move'), null)),
+  )
+  /* The cache keys a table by schema (`sales.orders`); a statement names the
+     bare table. Resolution compares the table part, and a written schema picks
+     that schema's table rather than whichever bare match the catalog lists first. */
+  check(
+    'sql completion: the bare name of a cached table drops its schema',
+    sqlBareTable('sales.orders') === 'orders' &&
+      sqlBareTable('orders') === 'orders' &&
+      sqlTableOwner('sales.orders') === 'sales' &&
+      sqlTableOwner('orders') === '' &&
+      sqlBareTable(null) === '' &&
+      sqlBareTable(undefined) === '',
+    JSON.stringify([sqlBareTable('sales.orders'), sqlTableOwner('sales.orders'), sqlBareTable(null)]),
+  )
+  const schemaCatalog = {
+    sources: {
+      'shard-a': {
+        tables: [
+          { name: 'sales.orders', columns: { id: 'bigint' } },
+          { name: 'archive.orders', columns: { id: 'bigint' } },
+        ],
+      },
+      'shard-b': { tables: [{ name: 'sales.orders', columns: {} }] },
+    },
+  }
+  check(
+    'sql completion: a bare statement resolves a schema-qualified cached table',
+    JSON.stringify(sqlResolvable(sqlScope('from orders'), schemaCatalog)) ===
+      JSON.stringify([{ name: 'sales.orders', alias: '', sources: ['shard-a', 'shard-b'] }]),
+    JSON.stringify(sqlResolvable(sqlScope('from orders'), schemaCatalog)),
+  )
+  check(
+    'sql completion: a written schema resolves to that schema\u2019s table',
+    JSON.stringify(sqlResolvable(sqlScope('from archive.orders'), schemaCatalog)) ===
+      JSON.stringify([{ name: 'archive.orders', alias: '', sources: ['shard-a'] }]) &&
+      JSON.stringify(sqlResolvable(sqlScope('from sales.orders'), schemaCatalog)) ===
+        JSON.stringify([{ name: 'sales.orders', alias: '', sources: ['shard-a', 'shard-b'] }]),
+    JSON.stringify(sqlResolvable(sqlScope('from archive.orders'), schemaCatalog)) +
+      ' / ' +
+      JSON.stringify(sqlResolvable(sqlScope('from sales.orders'), schemaCatalog)),
+  )
+  /* Columns of a resolved schema-qualified table are asked for under the full
+     cached name, and an alias dot or the bare table name still finds them. */
+  const qualifiedSuggestCatalog = {
+    sources: {
+      'shard-a': { tables: [{ name: 'sales.orders', columns: { id: 'bigint', total: 'numeric' } }] },
+    },
+  }
+  const qualifiedAlias = mod.__test.sqlSuggest({
+    text: 'select * from orders o where o.',
+    caret: 'select * from orders o where o.'.length,
+    catalog: qualifiedSuggestCatalog,
+    columns: {},
+  })
+  check(
+    'sql completion: a bare table name offers the columns of its schema-qualified cache entry',
+    qualifiedAlias.items.length === 2 &&
+      qualifiedAlias.items.every((item) => item.kind === 'column') &&
+      qualifiedAlias.items.some((item) => item.name === 'id' && item.insert === 'id'),
+    JSON.stringify(qualifiedAlias.items),
+  )
+  const qualifiedTyping = mod.__test.sqlSuggest({
+    text: 'select * from sal',
+    caret: 'select * from sal'.length,
+    catalog: qualifiedSuggestCatalog,
+    columns: {},
+  })
+  check(
+    'sql completion: a half-typed table offers its schema-qualified spelling',
+    qualifiedTyping.items.length === 1 &&
+      qualifiedTyping.items[0].kind === 'table' &&
+      qualifiedTyping.items[0].name === 'sales.orders' &&
+      qualifiedTyping.items[0].insert === 'sales.orders',
+    JSON.stringify(qualifiedTyping.items),
+  )
+  const qualifiedNeeds = mod.__test.sqlSuggest({
+    text: 'select * from sales.orders where ',
+    caret: 'select * from sales.orders where '.length,
+    catalog: {
+      sources: { 'shard-a': { tables: [{ name: 'sales.orders', columns: {} }] } },
+    },
+    columns: {},
+  })
+  check(
+    'sql completion: a qualified table asks for columns under its cached name',
+    qualifiedNeeds.needs.length === 1 &&
+      qualifiedNeeds.needs[0].source === 'shard-a' &&
+      qualifiedNeeds.needs[0].table === 'sales.orders',
+    JSON.stringify(qualifiedNeeds.needs),
   )
 
   /* What the dropdown offers: the word at the caret ranked against tables,
@@ -6076,6 +6375,32 @@ if (typeof SqlPanel !== 'function') {
       'sql page: a tint uses an alias, never a literal colour',
       tintStart > 0 && tintEnd > tintStart && !/#[0-9a-f]{3,6}/i.test(tintCss),
       JSON.stringify(tintCss),
+    )
+    /* Provenance pinned (part C): the source column is the one that sticks to
+       the left edge, so it is the one that carries the pin class — in the
+       header and in every row — and no real column does. */
+    const pinnedHeads = heads.filter((node) => /\bdbmcp-sql-pin\b/.test(String(node.props.className || '')))
+    check(
+      'sql page: the provenance header is the pinned one, and only it',
+      pinnedHeads.length === 1 && pinnedHeads[0] === heads[0],
+      pinnedHeads.map((node) => String(node.props.className || '')).join('|'),
+    )
+    const pinnedCells = collect(mergedTree, (node) => node.type === 'td' && /\bdbmcp-sql-pin\b/.test(String(node.props.className || '')))
+    const allCells = collect(mergedTree, (node) => node.type === 'td')
+    check(
+      'sql page: each row pins its provenance cell and nothing else',
+      pinnedCells.length === 3 && allCells.length === 9,
+      `${pinnedCells.length} of ${allCells.length} cells pinned`,
+    )
+    check(
+      'sql page: the pinned cell holds the source that row came from',
+      pinnedCells.map((node) => texts(node).join('').trim()).join('|') === 'shard-a|shard-a|shard-b',
+      pinnedCells.map((node) => texts(node).join('').trim()).join('|'),
+    )
+    check(
+      'sql page: a single-source table has no pin',
+      /const pinned = Boolean\(sourceIds\)/.test(source) &&
+        /className: 'dbmcp-sql-own-table', columns, rows \}\)/.test(source),
     )
   }
 

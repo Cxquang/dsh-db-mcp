@@ -40,6 +40,26 @@ report of each version in more detail.
   list covers says how far it got. None of these is an empty list, which would
   read as "there is nothing to complete" — a different and wrong answer. (`client.parts/app.js`, `client.parts/dict.js`,
   `dev/render.test.mjs`.)
+- **A wide or tall SQL result keeps its header and its provenance column in view.**
+  The merged table's header now sits in its own clip above the rows, so a tall
+  result scrolls under a header that stays put, and a wide one scrolls sideways
+  through a single scrollbar drawn between the header and the rows — the header
+  follows the same scroll position, and the header clip reserves exactly the
+  width of the body's vertical scrollbar so the two never drift apart. The
+  provenance column is pinned to the left edge with an opaque background, so a
+  wide row sliding under it never shows through. Scrolling past a screenful of
+  rows raises a **Back to top** button at the bottom right; in a narrow panel the
+  rows grow with the page instead of scrolling inside a fixed-height box.
+  (`client.parts/app.js`, `client.parts/style.js`, `client.parts/dict.js`,
+  `dev/render.test.mjs`, `docs/guide.md`, `docs/guide.zh.md`.)
+- **The Structure view filters the column grid, not only the table tree.** The
+  selected table now has a filter of its own above its columns, matching column
+  names and types; it is separate from the tree filter and is cleared when
+  another table is picked. A table with hundreds of columns can be narrowed
+  without hiding the table you are choosing next, and a query matching nothing
+  says so in place of an empty grid. (`client.parts/app.js`,
+  `client.parts/dict.js`, `client.parts/style.js`, `dev/render.test.mjs`,
+  `docs/guide.md`, `docs/guide.zh.md`.)
 
 ### Changed
 - **The SQL page's run control is its primary action.** It had been drawn at the
@@ -65,6 +85,17 @@ report of each version in more detail.
   `.github/workflows/publish.yml`.)
 
 ### Fixed
+- **The catalogue cache keys a table by its schema, so same-named tables no
+  longer overwrite each other.** `sales.orders` and `archive.orders` are two
+  different tables, but completion's cache stored both under `orders` and the
+  second description replaced the first. A cached table is now keyed as
+  `<schema>.<table>` (SQLite keeps plain names, whose pseudo-schema `main` no
+  statement can use); a cache file whose tables predate the key is read
+  qualified by its schema suffix; and a bare name handed in by a refresh still
+  resolves to its one schema-qualified entry instead of creating a second,
+  unqualified copy beside it. (`server/store.py`, `server/main.py`,
+  `server/bundle.py`, `server/bundle_cli.py`, `src/host.js`,
+  `dev/store.test.py`, `dev/main.test.py`, `dev/p5.test.mjs`.)
 - **A trace no longer fails with `unknown scene` after its scene is deleted.**
   The scene picked on the trace page is remembered in the browser, and nothing
   checked it against the scenes that still exist. So the sequence "trace inside
