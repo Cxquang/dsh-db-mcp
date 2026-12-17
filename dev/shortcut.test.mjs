@@ -179,7 +179,11 @@ function tempDir(prefix) {
   equal('win fail: reason is the first stderr line', r1.reason, 'boom happened')
   const call = calls[0] || { args: [], options: { env: {} } }
   equal('win fail: powershell.exe is the program', call.cmd, 'powershell.exe')
-  check('win fail: -Command carries the WScript.Shell script', call.args.includes('-Command') && String(call.args[call.args.indexOf('-Command') + 1]).includes('WScript.Shell'))
+  const script = String(call.args[call.args.indexOf('-Command') + 1] || '')
+  check('win fail: -Command carries the Add-Type link script', call.args.includes('-Command') && script.includes('Add-Type -TypeDefinition $env:DBMCP_SHORTCUT_SOURCE') && script.includes('[DbmcpLink]::Create('))
+  check('win fail: the script does not go through WScript.Shell, which speaks ANSI', !script.includes('WScript.Shell'))
+  equal('win fail: env carries the C# link source', call.options.env.DBMCP_SHORTCUT_SOURCE, S.LINK_SOURCE)
+  check('win fail: the link source is the Unicode IShellLinkW, not an ANSI copy', S.LINK_SOURCE.includes('[Guid("000214F9-0000-0000-C000-000000000046")]') && S.LINK_SOURCE.includes('UnmanagedType.LPWStr') && S.LINK_SOURCE.includes('public static void Create(') && S.LINK_SOURCE.includes('public static string[] Read('))
   check('win fail: -ExecutionPolicy Bypass is passed', call.args.includes('-ExecutionPolicy') && call.args.includes('Bypass'))
   equal('win fail: env carries the lnk path', call.options.env.DBMCP_SHORTCUT_LNK, win32.join(desk, 'dsh-db-mcp.lnk'))
   equal('win fail: env target is node', call.options.env.DBMCP_SHORTCUT_TARGET, process.execPath)
@@ -343,12 +347,12 @@ function tempDir(prefix) {
 function readLnk(path) {
   const script = [
     '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
-    '$s = New-Object -ComObject WScript.Shell',
-    '$l = $s.CreateShortcut($env:DBMCP_READ_LNK)',
-    '@{target=$l.TargetPath; args=$l.Arguments; workdir=$l.WorkingDirectory; icon=$l.IconLocation; desc=$l.Description} | ConvertTo-Json -Compress',
+    'Add-Type -TypeDefinition $env:DBMCP_LINK_SOURCE -Language CSharp',
+    '$f = [DbmcpLink]::Read($env:DBMCP_READ_LNK)',
+    '@{target=$f[0]; args=$f[1]; workdir=$f[2]; icon=$f[3]; desc=$f[4]} | ConvertTo-Json -Compress',
   ].join('\n')
   const res = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
-    encoding: 'utf8', windowsHide: true, timeout: 20000, env: { ...process.env, DBMCP_READ_LNK: path },
+    encoding: 'utf8', windowsHide: true, timeout: 30000, env: { ...process.env, DBMCP_READ_LNK: path, DBMCP_LINK_SOURCE: S.LINK_SOURCE },
   })
   if (res.error) return { error: res.error.message }
   if (res.status !== 0) return { error: `${res.stderr}\n${res.stdout}` }
