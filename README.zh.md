@@ -58,7 +58,7 @@ JetBrains Air 或任何支持 MCP 的客户端，把这个地址填进去同样�
 
 ```sh
 npm install -g dsh-db-mcp
-dsh-db-mcp setup                       # 找 Python、建 venv、装驱动
+dsh-db-mcp setup                       # 找 Python、建 venv、装驱动，并在桌面留一个入口
 dsh-db-mcp ui                          # 面板，开在浏览器里，监听回环端口
 dsh-db-mcp client-config cursor        # 写 ~/.cursor/mcp.json，保留它原有的其他条目
 ```

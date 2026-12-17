@@ -21,6 +21,13 @@ dsh-db-mcp setup
 `server/requirements.txt` 装进去。它会打印选中的解释器和每个驱动的版本；升级之后重跑
 一次就能修好 venv。失败时会说清是建 venv 还是 `pip` 那一步的问题。
 
+`setup` 还会在你的桌面留一个启动器：Windows 上是 `dsh-db-mcp.lnk`，macOS 上是
+`dsh-db-mcp.command`（双击会在终端里打开），Linux 上是 `dsh-db-mcp.desktop`
+（Terminal=true）。双击它打开的管理页和 `ui` 打开的是同一个，读的是同一个运行目录，
+包括用 `--runtime` 指定的那个；关掉它打开的终端窗口，页面就停了。机器上没有桌面目录，
+或者那个入口写不进去时，setup 照样完成，并说明启动器为什么被跳过。`--no-shortcut`
+可以主动跳过（`dsh-db-mcp setup --no-shortcut`）。
+
 项目内安装也可以，只要启动器能找到这个包（见[启动器去哪里找包](#启动器去哪里找包)）。
 
 ## 第一次跑，一步一步来
@@ -28,8 +35,8 @@ dsh-db-mcp setup
 一台既没装 DSH、也没做过任何配置的机器，按事情发生的顺序是这样。每一步都能用眼睛核对。
 
 1. **装好并初始化。** `npm install -g dsh-db-mcp`，然后 `dsh-db-mcp setup`。它会打印
-   选中的解释器和每个驱动的版本，最后是 `setup complete`。失败时会说清是建 venv 还是
-   `pip` 那一步的问题。
+   选中的解释器和每个驱动的版本，最后是 `setup complete`。在桌面上它还会留一个启动器，
+   双击它和 `ui` 打开的是同一个页面。失败时会说清是建 venv 还是 `pip` 那一步的问题。
 2. **打开页面。** `dsh-db-mcp ui`。它打印一个 `#` 后面带令牌的链接，并打开浏览器。
    打印的内容只留在你的终端里；浏览器拿到的地址栏里没有令牌——页面在画出来之前就把它
    挪进了请求头。
@@ -50,7 +57,7 @@ dsh-db-mcp setup
 
 | 命令 | 作用 |
 | --- | --- |
-| `setup` | 检测 Python、建 venv、安装依赖 |
+| `setup` | 检测 Python、建 venv、安装依赖，并在桌面留一个启动器 |
 | `ui` | 在浏览器里打开管理页 |
 | `mcp` | 用 stdio 跑 MCP 服务 |
 | `client-config <client>` | 写入某个客户端的配置 |

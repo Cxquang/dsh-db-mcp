@@ -22,6 +22,12 @@ report of each version in more detail.
 ## [Unreleased]
 
 ### Added
+- **`setup` leaves a launcher on the desktop.** After the venv is ready it writes
+  one entry — `dsh-db-mcp.lnk` on Windows, `dsh-db-mcp.command` on macOS,
+  `dsh-db-mcp.desktop` on Linux — that opens the management page the way `ui`
+  does, against the same runtime directory. Double-click, no terminal command to
+  remember. A machine without a desktop directory still finishes setup and says
+  so; `setup --no-shortcut` skips the entry on purpose.
 - **The SQL page completes the statement as it is typed.** Table names come out
   of the catalogue the panel has already cached, so drawing the list costs no
   connection; a column list is the one thing that must be read, and the read

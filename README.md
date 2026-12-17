@@ -94,7 +94,7 @@ same sources through the bundled command line:
 
 ```sh
 npm install -g dsh-db-mcp
-dsh-db-mcp setup                       # finds Python, builds the venv, installs the drivers
+dsh-db-mcp setup                       # finds Python, builds the venv, installs the drivers, leaves a desktop launcher
 dsh-db-mcp ui                          # the panel, in a browser, on a loopback port
 dsh-db-mcp client-config cursor        # writes ~/.cursor/mcp.json, keeps its other entries
 ```

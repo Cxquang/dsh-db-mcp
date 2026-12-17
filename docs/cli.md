@@ -23,6 +23,15 @@ missing and installs `server/requirements.txt` into it. It prints the interprete
 picked and the version of each driver; run it again after an upgrade to repair the
 venv. If it fails it says whether the venv or the `pip` step was the problem.
 
+`setup` also leaves one launcher on your desktop: `dsh-db-mcp.lnk` on Windows,
+`dsh-db-mcp.command` on macOS (double-click opens it in Terminal) and
+`dsh-db-mcp.desktop` on Linux (Terminal=true). Double-clicking it opens the
+management page the way `ui` does, reading the same runtime directory, including
+one given as `--runtime`; closing the terminal window it opened stops the page.
+On a machine with no desktop directory, or one where the entry cannot be written,
+setup still finishes and says why the launcher was skipped. `--no-shortcut` skips
+it on purpose (`dsh-db-mcp setup --no-shortcut`).
+
 A project-local install works too, as long as the launcher can find the package
 (see [Where the launcher looks](#where-the-launcher-looks)).
 
@@ -33,7 +42,9 @@ happens. Every step is something you can check by eye.
 
 1. **Install and set up.** `npm install -g dsh-db-mcp`, then `dsh-db-mcp setup`. It
    prints the interpreter it picked and a version line per driver, and ends with
-   `setup complete`. If it fails, it says whether the venv or the `pip` step failed.
+   `setup complete`. On a desktop it also leaves one launcher there, whose
+   double-click opens the page the way `ui` does. If it fails, it says whether the
+   venv or the `pip` step failed.
 2. **Open the page.** `dsh-db-mcp ui`. It prints a link with a token after `#` and
    opens the browser. Everything it prints stays on your terminal; the browser gets
    the address, not the token in the address bar — the page moves it into a header
@@ -58,7 +69,7 @@ that fix it. See [Where the launcher looks](#where-the-launcher-looks).
 
 | Command | What it does |
 | --- | --- |
-| `setup` | detect Python, create the venv, install the dependencies |
+| `setup` | detect Python, create the venv, install the dependencies, and leave a launcher on the desktop |
 | `ui` | open the management page in a browser |
 | `mcp` | run the MCP server on stdio |
 | `client-config <client>` | write one client's configuration |
