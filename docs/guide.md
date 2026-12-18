@@ -134,6 +134,12 @@ identifier, host, kind and the last probe message; chips and the box narrow the 
 together, and a failed source keeps its red row and an expandable **Error details**
 block either way.
 
+The list header stays pinned while the rows scroll, so the search, filter chips and
+group state cannot be lost half way down a registry. On its right, before the
+selection count and **Refresh**, **Fold all** and **Unfold all** fold every group
+the filters currently show or open the whole list again. Both act on the same
+collapsed-group set as each group's own arrow.
+
 When a stored configuration cannot work as written — no database name, an unknown
 type, a port that is not a port, Oracle without a service name or a SID, a password
 that can no longer be decrypted — a banner above the list says so on the first paint,
@@ -257,6 +263,16 @@ decrypted with DBeaver's built-in key (AES-128-CBC, zero IV, 16-byte prefix — 
 [Tatsh/dbeaver-creds](https://github.com/Tatsh/dbeaver-creds)). Ticked entries are
 copied into the registry, their passwords into `secrets.json`.
 
+The import list follows DBeaver's Navigator tree. Each workspace file shows its
+folders in declared order and nested by folder path, including empty folders and
+older files that only record a parent link. A connection sits in the folder named
+by its `folder` path; one without a folder stays at the top level. Every folder
+heading has its own checkbox: it ticks all importable connections in that folder
+and its subfolders, clears only those rows when clicked again, and shows a dash
+when some are ticked. Already-added and unmappable rows, and rows hidden by the
+search filter, are never counted. The arrow folds or unfolds a branch without
+changing the selection.
+
 A few details make real DBeaver workspaces work:
 
 - Connections created through the driver dialog often carry only a JDBC URL
@@ -319,7 +335,9 @@ Every source carries an optional **group** label, editable under *More settings*
 - **Rename** — double-click the group name; **delete** drops the label from its
   members.
 - **Collapse** — the triangle next to the group name folds the section; an empty group
-  stays visible as a drop target.
+  stays visible as a drop target. **Fold all** and **Unfold all** in the pinned list
+  header do the same for every listed group at once. The collapsed set is remembered
+  by group name and shared with the SQL source picker.
 - **Disappearing groups** — delete the last source in a group and the group goes with
   it, rather than leaving an empty section you never created. A group that was already
   empty before the delete is different: you made it as a drop target, so it stays.
@@ -392,20 +410,30 @@ the sources in the list — **Tick all** and **Tick none** are there for the wid
 and the button stays disabled until at least one is ticked, because there is no "all
 sources" default that could run somewhere you did not mean. With a long registry, the
 box under those two buttons narrows the list to the sources whose name, identifier,
-group or type contains what you type — those four are what a row here draws, so a hit
-always points at something you can see, and unlike the Data sources page's search this
-one does not read the host or the last probe message — and the two buttons then act on
+group, type or connection target contains what you type — each is drawn on the row or
+its heading — so a hit always points at something you can see. It does not read the
+probe status, because the picker leaves that line out — and the two buttons then act on
 the rows you can see: **Tick all** adds every one of them, **Tick none** drops every one
-of them, and a source the search is hiding keeps whatever it had. **Fold list** and
-**Unfold list**, in the same row, fold the list itself down to the sources you have
-ticked — the answer to "I picked three of forty, keep them in sight" — and unfolding
-brings every row back with the ticks untouched. Folding with nothing ticked is held: an
-empty box would read as a broken list rather than as a fold. The pair only appears when
-the list has more than one row — or while the list is folded, because then **Unfold
-list** is the way out. Folded and empty has two causes and the page names the right one:
-nothing is ticked (unfold to tick a source) or the search is hiding the sources you did
-tick (clear the box, or unfold). A search that matched nothing keeps its own sentence and
-gets neither. Type the statement in the
+of them, and a source the search is hiding keeps whatever it had. Between **Tick all**
+and **Tick none** and the rows, the sources sit in the same named groups, order and
+headings as on the Data sources page, with **Ungrouped** last and a row count on each
+heading. The arrow on a group heading folds that group's rows; the collapsed state is
+the Data sources page's own set, keyed by group name, so folding a group on either
+page folds it on the other and it stays that way across a refresh. **Fold all** and
+**Unfold all** in the Data sources header therefore move this picker too. A group
+title can also be renamed by double-clicking it: an input opens in place, Enter or
+Save writes the name, Escape or Cancel discards the edit, and every page shows the
+same renamed group. This picker offers folding and renaming only, never group
+deletion. A search
+that leaves a group with no matching row hides that heading; a source's row no
+longer repeats its group, because the heading already says it. Each picker row is the
+Data sources card itself: the engine badge, name, connection target and copyable
+identifier chip look and behave the same, and dragging and double-click rename still
+work, but the trailing test, schema, edit and delete buttons are left off. The
+writable and DDL switches and the probe status belong to the
+Data sources page and are left off here too; the row checkbox is this page's tick, separate
+from the Data sources page selection. A registry with no named groups at all keeps the
+plain single list, with no empty heading. Type the statement in the
 box, set **rows per source** below it if 2000 is not what you want — that number caps
 each source's list, it is not a cap on the merged table — and press **Run on the ticked
 sources**. It is the page's one filled control, and `Ctrl+Enter` inside the box does
@@ -590,7 +618,15 @@ file copies the settings to another machine.
   and the file holds only those; tick nothing and it holds the whole list, as
   before. A search box beside **Tick all** narrows that list, and both tick
   buttons act on the rows on screen — narrowing to three sources and pressing
-  **Tick all** ticks three, leaving the rest of the list as it was.
+  **Tick all** ticks three, leaving the rest of the list as it was. The list itself
+  uses the same grouped cards as the Data sources page and the SQL picker:
+  **Ungrouped** comes last, each heading's arrow and **Fold all** / **Unfold all**
+  share the same collapsed set keyed by group name, and double-clicking a named
+  group title renames it in place. As in the SQL picker, there is no group-delete
+  button here; rows keep only their pick checkbox and card. Each group heading also
+  has a select-all checkbox that changes only that group's visible rows, never the
+  registry. Which sources the export carries is still decided by this independent
+  tick set.
 - To import, press **Choose a datasource file…**, then **Preview changes**. The
   preview is read-only: it matches sources by endpoint and account (names do not
   matter), reports how many would be added, updated or left unchanged, and says

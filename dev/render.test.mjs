@@ -1567,7 +1567,8 @@ check('datasource share: the preview marks a password the file carries', /dsshar
 check('datasource share: no passphrase field is left, and a locked file still says so', !/dsPassphrase/.test(source) && !/dsshare\.passphrase/.test(source) && /dsPreview\.sealed\s*\?/.test(source) && /t\('dsshare\.opened'\)/.test(source) && /t\('dsshare\.noVault'\)/.test(source) && /t\('dsshare\.plainSecrets'\)/.test(source))
 // The picker narrows to what the search shows: "tick all" and "tick none" act on
 // the visible rows, so a reader who filtered to three of twenty ticks three.
-check('datasource share: the picker searches and ticks only what it shows', /const dsShown = sources\.filter\(\(source\) => pickMatches\(source, dsQuery\)\)/.test(source) && /dsShownIds\.filter\(\(id\) => !prev\.includes\(id\)\)/.test(source) && /prev\.filter\(\(id\) => !dsShownIds\.includes\(id\)\)/.test(source) && /dsshare\.pickFindEmpty/.test(source) && /dsShown\.map\(/.test(source))
+check('datasource share: the picker searches and ticks only what it shows', /const dsShown = sources\.filter\(\(source\) => pickMatches\(source, dsQuery\)\)/.test(source) && /dsShownIds\.filter\(\(id\) => !prev\.includes\(id\)\)/.test(source) && /prev\.filter\(\(id\) => !dsShownIds\.includes\(id\)\)/.test(source) && /dsshare\.pickFindEmpty/.test(source) && /const dsSections = sourceGroupSections\(dsShown, sourceGroupNames\(dsShown, \[\]\), true\)/.test(source) && /const toggleDsGroup = \(items\) =>/.test(source) && /allTicked\s*\?\s*prev\.filter\(\(id\) => !ids\.includes\(id\)\)/.test(source))
+check('datasource share: the picker reuses the grouped card list and shared group state', /const renderDatasourceShare = \(\) =>/.test(source) && /h\(SourceGroupList, \{[\s\S]{0,240}sections: dsSections,[\s\S]{0,240}collapsed,[\s\S]{0,120}onToggleGroup: toggleFolded,[\s\S]{0,240}renderItem: \(source\) =>/.test(source) && /renderItem\(source, \{[\s\S]{0,180}ticked: dsPickValid,[\s\S]{0,120}busy: dsBusy,[\s\S]{0,120}onToggle: toggleDsPick/.test(source) && /headerClassName: 'dbmcp-group-head dbmcp-pick-group-head'[\s\S]{0,120}groupTools: sourceGroupTools/.test(source))
 // A page of its own is a button, not a link: it asks the host to start one and
 // only then has an address. The docs anchor stays the one anchor up here.
 check('masthead: a Web UI button starts the standalone page, left of the status pill', /className: 'dbmcp-docs dbmcp-webui'/.test(source) && /apiPost\('\/ui\/start'/.test(source) && /standalone\s*\?\s*null/.test(source) && /t\('header\.webUi'\)/.test(source))
@@ -1833,6 +1834,190 @@ check(
   'import: the reason text itself is still printed',
   /unmappable\s*\n\s*\? h\('span', \{ className: 'dbmcp-item-reason-text' \}, item\.reason\)/.test(importBody),
 )
+
+/* DBeaver's Navigator is a folder tree, so the import page is one too. The tree
+   is built from the paths the Host sends, and a folder's pick box only ever
+   counts the eligible rows the current filter still shows inside it. */
+{
+  const { dbeaverImportTree, importPickState, nextImportSelection, ImportFolderNode } = mod.__test
+  const importSource = {
+    folders: [
+      { path: 'team', name: 'team', parent: null },
+      { path: 'archive', name: 'archive', parent: null },
+      { path: 'team/prod', name: 'prod', parent: 'team' },
+      { path: 'team/prod/read only', name: 'read only', parent: 'team/prod' },
+    ],
+    connections: [
+      { id: 'root', name: 'Root DB', kind: 'postgres', target: 'root-db', user: 'r', importable: true },
+      { id: 'prod-a', name: 'Prod A', folder: 'team/prod', importable: true, hasPassword: true },
+      { id: 'prod-b', name: 'Prod B', folder: 'team/prod', importable: true, alreadyImported: true },
+      { id: 'prod-bad', name: 'Broken', folder: 'team/prod', importable: false, reason: 'incomplete' },
+      { id: 'prod-ro', name: 'Prod RO', folder: '/team/prod/read only/', importable: true },
+    ],
+  }
+  const tree = dbeaverImportTree(importSource, '')
+  const team = tree.folders.find((node) => node.path === 'team')
+  const prod = team && team.folders[0]
+  const readOnly = prod && prod.folders[0]
+  check(
+    'import tree: DBeaver folders keep their declared order and nesting',
+    tree.folders.map((node) => node.path).join(',') === 'team,archive' &&
+      team.folders.map((node) => node.path).join(',') === 'team/prod' &&
+      prod.folders.map((node) => node.path).join(',') === 'team/prod/read only',
+    JSON.stringify(tree.folders.map((node) => node.path)),
+  )
+  check(
+    'import tree: a folder holds its direct connections and declares an empty one too',
+    prod.items.map((item) => item.id).join(',') === 'prod-a,prod-b,prod-bad' &&
+      readOnly.items.map((item) => item.id).join(',') === 'prod-ro' &&
+      tree.folders.find((node) => node.path === 'archive').allItems.length === 0,
+  )
+  check(
+    'import tree: a nested folder is part of its parent pick list',
+    team.allItems.map((item) => item.id).join(',') === 'prod-a,prod-b,prod-bad,prod-ro' &&
+      prod.allItems.length === 4,
+  )
+  check('import tree: DBeaver connections outside every folder stay loose', tree.loose.map((item) => item.id).join(',') === 'root')
+  const implicit = dbeaverImportTree(
+    { folders: [], connections: [{ id: 'deep', name: 'Deep', folder: '/auto/child/', importable: true }] },
+    '',
+  )
+  const auto = implicit.folders[0]
+  check(
+    'import tree: a connection path missing its folder entries still nests',
+    auto && auto.path === 'auto' && auto.folders[0].path === 'auto/child' && auto.allItems[0].id === 'deep',
+  )
+  const filtered = dbeaverImportTree(importSource, 'prod-a')
+  check(
+    'import tree: a filter keeps only branches with matching connections',
+    filtered.folders.map((node) => node.path).join(',') === 'team' &&
+      filtered.folders[0].folders.map((node) => node.path).join(',') === 'team/prod' &&
+      filtered.folders[0].folders[0].folders.length === 0 &&
+      filtered.folders[0].allItems.map((item) => item.id).join(',') === 'prod-a' &&
+      filtered.loose.length === 0,
+    JSON.stringify(filtered),
+  )
+
+  check(
+    'import pick: three states count only the eligible shown rows',
+    importPickState([], []) === 'empty' &&
+      importPickState(['a', 'b'], []) === 'none' &&
+      importPickState(['a', 'b'], ['a']) === 'some' &&
+      importPickState(['a', 'b'], ['a', 'b']) === 'all' &&
+      importPickState(['a', 'b'], ['a', 'elsewhere']) === 'some',
+  )
+  const originalPick = ['elsewhere']
+  const partialPick = nextImportSelection(originalPick, ['a', 'b'])
+  const fullPick = nextImportSelection(partialPick, ['b'])
+  check(
+    'import pick: picking a group adds its rows and leaves other ticks alone',
+    partialPick.join(',') === 'elsewhere,a,b' && originalPick.join(',') === 'elsewhere',
+  )
+  check(
+    'import pick: a partial group completes, a complete group clears only its own rows',
+    fullPick.join(',') === 'elsewhere,a' && nextImportSelection(fullPick, ['a']).join(',') === 'elsewhere',
+  )
+  check('import pick: an empty group is a no-op', nextImportSelection(partialPick, []) === partialPick)
+
+  const pickableIds = ['prod-a', 'prod-ro']
+  const renderFolder = (selected, collapsed = [], actions = {}) =>
+    render('import folder: node renders', () =>
+      ImportFolderNode({
+        t,
+        node: team,
+        selected,
+        existing: [],
+        pickableIds,
+        collapsed,
+        onTogglePick: (ids) => {
+          actions.picked = ids
+        },
+        onToggleCollapse: (path) => {
+          actions.folded = path
+        },
+        copiedReason: null,
+        toggle: () => {},
+        copyReason: () => {},
+      }),
+    )
+  const folderActions = {}
+  const mixedTree = renderFolder(['prod-a'], [], folderActions)
+  const picks = collect(mixedTree, (node) => node.type === 'input' && node.props.className === 'dbmcp-group-pick')
+  check(
+    'import folder: parent and child pick boxes show a partial selection',
+    picks.length === 3 && picks[0].props['aria-checked'] === 'mixed' && picks[1].props['aria-checked'] === 'mixed',
+  )
+  check(
+    'import folder: the parent pick box carries every eligible descendant row',
+    picks[0].props.checked === false &&
+      (picks[0].props.onChange(), JSON.stringify(folderActions.picked) === JSON.stringify(['prod-a', 'prod-ro'])),
+    JSON.stringify(folderActions.picked),
+  )
+  const rowPicks = collect(mixedTree, (node) => node.type === 'input' && node.props.type === 'checkbox' && !node.props.className)
+  check(
+    'import folder: connections stay ordinary checkbox rows, with taken rows disabled',
+    rowPicks.length === 3 &&
+      rowPicks.find((node) => node.props['aria-label'] === 'Prod A').props.checked === true &&
+      rowPicks.find((node) => node.props['aria-label'] === 'Prod B').props.disabled === true &&
+      texts(mixedTree).includes('incomplete'),
+  )
+  check(
+    'import folder: the nested pick list ignores a partially ticked sibling folder',
+    (picks[2].props.onChange(), JSON.stringify(folderActions.picked) === JSON.stringify(['prod-ro'])),
+    JSON.stringify(folderActions.picked),
+  )
+  const allTree = renderFolder(['prod-a', 'prod-ro'])
+  const allPicks = collect(allTree, (node) => node.type === 'input' && node.props.className === 'dbmcp-group-pick')
+  check(
+    'import folder: every ticked turns the parent pick box into a checked one',
+    allPicks.every((node) => node.props.checked === true && node.props['aria-checked'] === 'true'),
+  )
+  const noneTree = renderFolder([])
+  const nonePicks = collect(noneTree, (node) => node.type === 'input' && node.props.className === 'dbmcp-group-pick')
+  const archive = tree.folders.find((node) => node.path === 'archive')
+  const emptyTree = render('import folder: empty folder renders', () =>
+    ImportFolderNode({
+      t,
+      node: archive,
+      selected: [],
+      existing: [],
+      pickableIds,
+      collapsed: [],
+      onTogglePick: () => {},
+      onToggleCollapse: () => {},
+      copiedReason: null,
+      toggle: () => {},
+      copyReason: () => {},
+    }),
+  )
+  const emptyPicks = collect(emptyTree, (node) => node.type === 'input' && node.props.className === 'dbmcp-group-pick')
+  check(
+    'import folder: an empty folder has a disabled pick box, not a checked one',
+    nonePicks.length === 3 &&
+      nonePicks.every((node) => node.props['aria-checked'] === 'false' && node.props.checked === false) &&
+      emptyPicks.length === 1 &&
+      emptyPicks[0].props.disabled === true &&
+      emptyPicks[0].props['aria-checked'] === 'false',
+  )
+  const foldActions = {}
+  const foldedTree = renderFolder([], ['team/prod'], foldActions)
+  const foldButtons = collect(foldedTree, (node) => node.type === 'button' && node.props.className.includes('dbmcp-fold'))
+  check(
+    'import folder: folding a folder hides its rows and nested folders only',
+    foldButtons.length === 2 &&
+      foldButtons.find((node) => node.props['aria-label'] === 'prod').props['aria-expanded'] === false &&
+      !texts(foldedTree).includes('Prod A') &&
+      texts(foldedTree).includes('prod'),
+  )
+  check(
+    'import folder: the fold control names the folder path it toggles',
+    (foldButtons.find((node) => node.props['aria-label'] === 'prod').props.onClick(), foldActions.folded === 'team/prod'),
+  )
+  check(
+    'import folder: nested levels are drawn with a quiet guide line',
+    /\.dbmcp-scan-folder-body\s*\{[\s\S]*?border-left: 1px solid var\(--dsw-alias-border-l1\)/.test(styleSource),
+  )
+}
 
 const { Breadcrumbs } = mod.__test
 const { localClock, localStamp } = mod.__test
@@ -3966,12 +4151,19 @@ if (typeof SqlPanel !== 'function') {
         /event\.ctrlKey \|\| event\.metaKey/.test(String((boxes[0] || { props: {} }).props.onKeyDown)) &&
         /onRun\(\)/.test(String((boxes[0] || { props: {} }).props.onKeyDown)),
     )
-    /* Two sources, two boxes: the picker is the sources themselves, not a
-       second naming scheme. */
+    /* Two sources, two row boxes: the picker is the sources themselves, not a
+       second naming scheme. The group heading has its own select-all box. */
+    const plainSourceBoxes = collect(
+      plain,
+      (node) =>
+        node.type === 'input' &&
+        node.props.type === 'checkbox' &&
+        String(node.props.className || '') !== 'dbmcp-group-pick',
+    )
     check(
       'sql page: one box per source',
-      collect(plain, (node) => node.type === 'input' && node.props.type === 'checkbox').length === 2,
-      String(collect(plain, (node) => node.type === 'input' && node.props.type === 'checkbox').length),
+      plainSourceBoxes.length === 2,
+      String(plainSourceBoxes.length),
     )
     /* Nothing is ticked on a first paint. A page whose first click runs a
        statement on every registered source is the accident the
@@ -3981,29 +4173,151 @@ if (typeof SqlPanel !== 'function') {
        two shards of one database are told apart in a list of twenty. It is a
        user-typed name, so it is drawn as typed — there is no key for it. */
     check('sql page: a source shows the group it belongs to', lines.includes('gauss'), lines.join('|'))
-    /* An ungrouped source has `group: ''`. An empty span — or a lone dash —
-       would claim there is a group whose name is blank, so nothing is drawn.
-       Counted inside the pick list only: the page has other hints elsewhere. */
+    /* The picker draws the same group headings as the Data sources page: one
+       per group, a declared name as typed and the unnamed bucket translated.
+       The rows themselves no longer repeat the group as a trailing hint. */
     const mixed = sqlPaint('mixed groups', {
       t,
       sources: [{ id: 'shard-a', name: 'A', group: 'gauss' }, { id: 'shard-b', name: 'B' }],
     })
-    const pickList = collect(mixed, (node) => String(node.props.className || '') === 'dbmcp-list dbmcp-pick-list')[0]
-    const groupLines = pickList
-      ? collect(pickList, (node) => String(node.props.className || '') === 'dbmcp-hint').map((node) =>
-          (node.children || []).filter((child) => typeof child === 'string').join(''),
+    const headings = mixed
+      ? collect(mixed, (node) => String(node.props.className || '') === 'dbmcp-group-name').map((node) =>
+          texts(node).join(''),
         )
       : []
     check(
-      'sql page: an ungrouped source gets no group line at all',
-      groupLines.length === 1 && groupLines[0] === 'gauss',
-      groupLines.join('|'),
+      'sql page: the picker has one heading per group, including ungrouped',
+      headings.join('|') === 'gauss|group.unassigned',
+      headings.join('|'),
+    )
+    const rowHints = mixed
+      ? collect(mixed, (node) => String(node.props.className || '') === 'dbmcp-item-pick')
+          .map((node) => texts(node).join('|'))
+          .filter((line) => line.includes('dbmcp-hint'))
+      : ['missing']
+    check(
+      'sql page: the picker rows do not repeat their group',
+      rowHints.length === 0,
+      rowHints.join(' / '),
     )
     const emptyLines = paintTexts('empty registry', { t, sources: [] })
     check(
       'sql page: an empty registry explains what to do first',
       emptyLines.includes('sql.empty'),
       emptyLines.join('|'),
+    )
+
+    /* The picker draws the Data sources card itself. A bare render still shows
+       the shared parts that identify a source, but leaves out the controls and
+       status that only the Data sources page owns. */
+    const richShard = {
+      id: 'gauss-sample',
+      name: 'gauss-sample',
+      kind: 'gauss',
+      target: '127.0.0.1:15432/postgres',
+      group: 'gauss',
+      readOnly: false,
+      allowDdl: true,
+      lastProbe: { ok: true, message: 'UNIQUE_PROBE_MARKER' },
+    }
+    const richTree = sqlPaint('picker shared card', { t, sources: [richShard] })
+    const richText = richTree ? texts(richTree).join('|') : ''
+    const richBadge = richTree
+      ? collect(richTree, (node) => String(node.props.className || '') === 'dbmcp-kind-badge')
+      : []
+    const richTarget = richTree
+      ? collect(richTree, (node) => String(node.props.className || '') === 'dbmcp-item-target')
+      : []
+    const richId = richTree
+      ? collect(richTree, (node) => String(node.props.className || '').split(/\s+/).includes('dbmcp-idchip'))
+      : []
+    check(
+      'sql page: bare picker rows draw the shared source identity',
+      richBadge.length === 1 &&
+        richTarget.length === 1 &&
+        texts(richTarget[0]).join('') === richShard.target &&
+        richId.length === 1 &&
+        richText.includes('gauss-sample'),
+      richText,
+    )
+    const richSwitches = richTree
+      ? collect(richTree, (node) => node.props.role === 'switch' || /dbmcp-switch/.test(String(node.props.className || '')))
+      : []
+    const richProbes = richTree
+      ? collect(richTree, (node) => /dbmcp-probe/.test(String(node.props.className || '')))
+      : []
+    check(
+      'sql page: picker rows leave out the write/DDL switches and probe status',
+      Boolean(richTree) &&
+        richSwitches.length === 0 &&
+        richProbes.length === 0 &&
+        !richText.includes('UNIQUE_PROBE_MARKER') &&
+        !richText.includes('sources.readwrite') &&
+        !richText.includes('sources.ddl'),
+      richText,
+    )
+    const richActions = richTree
+      ? collect(richTree, (node) => String(node.props.className || '') === 'dbmcp-item-actions')
+      : []
+    check(
+      'sql page: picker rows leave out the trailing action buttons',
+      Boolean(richTree) &&
+        richActions.length === 0 &&
+        !richText.includes('action.test') &&
+        !richText.includes('action.schema') &&
+        !richText.includes('action.edit') &&
+        !richText.includes('action.delete'),
+      richText,
+    )
+    const rowBox = (tree) => {
+      const label = tree ? collect(tree, (node) => String(node.props.className || '') === 'dbmcp-item-pick')[0] : null
+      return label ? collect(label, (node) => node.type === 'input' && node.props.type === 'checkbox')[0] || null : null
+    }
+    const tickOutcomes = []
+    const untickTree = sqlPaint('picker row untick', {
+      t,
+      sources: [richShard],
+      ticked: ['other', 'gauss-sample'],
+      onTicked: (ids) => tickOutcomes.push(ids),
+    })
+    const untickBox = rowBox(untickTree)
+    if (untickBox && typeof untickBox.props.onChange === 'function') untickBox.props.onChange({})
+    const tickTree = sqlPaint('picker row tick', {
+      t,
+      sources: [richShard],
+      ticked: ['other'],
+      onTicked: (ids) => tickOutcomes.push(ids),
+    })
+    const tickBox = rowBox(tickTree)
+    if (tickBox && typeof tickBox.props.onChange === 'function') tickBox.props.onChange({})
+    check(
+      'sql page: one row checkbox changes only its own tick',
+      tickOutcomes.length === 2 &&
+        JSON.stringify(tickOutcomes[0]) === '["other"]' &&
+        JSON.stringify(tickOutcomes[1]) === '["other","gauss-sample"]',
+      JSON.stringify(tickOutcomes),
+    )
+    const busyBox = rowBox(sqlPaint('picker row busy', { t, sources: [richShard], ticked: ['gauss-sample'], busy: true }))
+    check('sql page: a row checkbox is disabled while a run is in flight', Boolean(busyBox) && busyBox.props.disabled === true)
+    /* The page owns the binding between its ticks and that renderer: the
+       picker must be handed the shared Data sources row renderer, not a second
+       card implementation. */
+    const bindStart = appSource.indexOf('renderSourceRow: (source) =>')
+    const bindEnd = bindStart === -1 ? -1 : appSource.indexOf('renderSql }', bindStart)
+    const bindSource = bindStart === -1 ? '' : appSource.slice(bindStart, bindEnd === -1 ? bindStart + 700 : bindEnd)
+    check(
+      'sql page: the page binds the picker to the Data sources renderer',
+      /renderItem\(source,\s*\{\s*ticked:\s*sqlTicked/.test(bindSource) &&
+        /busy:\s*sqlBusy/.test(bindSource) &&
+        /onToggle:/.test(bindSource),
+      bindSource,
+    )
+    const itemStart = appSource.indexOf('const renderItem =')
+    const itemEnd = itemStart === -1 ? -1 : appSource.indexOf('const renderGroupCreate =', itemStart)
+    const itemSource = itemStart === -1 || itemEnd === -1 ? '' : appSource.slice(itemStart, itemEnd)
+    check(
+      'sql page: the shared renderer drops its trailing actions in the picker',
+      /actions:\s*choosing\s*\?\s*null\s*:\s*actions/.test(itemSource),
     )
   }
   check(
@@ -4105,18 +4419,22 @@ if (typeof SqlPanel !== 'function') {
       texts(narrowed).includes('rec-one'),
     narrowed ? texts(narrowed).join('|') : 'no tree',
   )
-  /* A row in this picker shows the id, the name, the kind and the group. The
-     Data sources page also prints the connection target and the last probe
-     message, and its search reads them; this one must not, or a needle matches
-     a source whose row gives no reason for the hit. `gauss-sample` is the case
-     that was caught by hand: its target ends in `postgres`, so "re" matched it
-     while nothing on the row contained "re". */
+  /* A picker row is the Data sources card, so it shows the connection target
+     too and the search may read it. The probe status is the one part the card
+     drops here, so a needle that only its message contains stays hidden. */
   const quietShard = { id: 'gauss-sample', name: 'gauss-sample', kind: 'gauss', target: '127.0.0.1:15432/postgres', group: 'probe' }
-  const hiddenByFields = sqlPaint('picker fields', { t, sources: [quietShard], sourceQuery: 're' })
+  const shownByTarget = sqlPaint('picker fields', { t, sources: [quietShard], sourceQuery: 're' })
   check(
-    'sql page: the source search reads only what the row shows',
-    Boolean(hiddenByFields) && collect(hiddenByFields, (node) => /dbmcp-item-pick/.test(String(node.props.className || ''))).length === 0,
-    hiddenByFields ? texts(hiddenByFields).join('|') : 'no tree',
+    'sql page: the source search reads the target the card shows',
+    Boolean(shownByTarget) && collect(shownByTarget, (node) => /dbmcp-item-pick/.test(String(node.props.className || ''))).length === 1,
+    shownByTarget ? texts(shownByTarget).join('|') : 'no tree',
+  )
+  const probedShard = { ...quietShard, lastProbe: { ok: true, message: 'UNIQUE_PROBE_MARKER' } }
+  const hiddenByProbe = sqlPaint('picker probe', { t, sources: [probedShard], sourceQuery: 'UNIQUE_PROBE_MARKER' })
+  check(
+    'sql page: the source search ignores the probe status the card drops',
+    Boolean(hiddenByProbe) && collect(hiddenByProbe, (node) => /dbmcp-item-pick/.test(String(node.props.className || ''))).length === 0,
+    hiddenByProbe ? texts(hiddenByProbe).join('|') : 'no tree',
   )
   const shownByGroup = sqlPaint('picker group', { t, sources: [quietShard], sourceQuery: 'probe' })
   check(
@@ -4203,8 +4521,22 @@ if (typeof SqlPanel !== 'function') {
   )
   check(
     'sql page: the consent box is a third checkbox, not a word',
-    collect(twoTicked, (node) => node.type === 'input' && node.props.type === 'checkbox').length === 3,
-    String(collect(twoTicked, (node) => node.type === 'input' && node.props.type === 'checkbox').length),
+    collect(
+      twoTicked,
+      (node) =>
+        node.type === 'input' &&
+        node.props.type === 'checkbox' &&
+        String(node.props.className || '') !== 'dbmcp-group-pick',
+    ).length === 3,
+    String(
+      collect(
+        twoTicked,
+        (node) =>
+          node.type === 'input' &&
+          node.props.type === 'checkbox' &&
+          String(node.props.className || '') !== 'dbmcp-group-pick',
+      ).length,
+    ),
   )
   check(
     'sql page: the typed statement comes back',
@@ -4331,7 +4663,9 @@ if (typeof SqlPanel !== 'function') {
       foldedLines.join('|'),
     )    /* The fold control is a button with `aria-expanded`, not a div with a
        cursor: the same contract the Tools page groups keep. */
-    const folds = collect(foldedTree, (node) => /dbmcp-fold/.test(String(node.props.className || '')))
+    const folds = cards.flatMap((card) =>
+      collect(card, (node) => /dbmcp-fold/.test(String(node.props.className || ''))),
+    )
     check('sql page: every card carries a fold control', folds.length === 2, `got ${folds.length}`)
     check(
       'sql page: a folded card says it is collapsed, without the open arrow',
@@ -4340,25 +4674,25 @@ if (typeof SqlPanel !== 'function') {
     )
   }
 
-  /* Two pairs, two jobs. The pair beside the sources folds the *list* down to
-     the ticked rows; the pair beside Run folds the answer blocks. They were once
-     the same pair in two places, and that was wrong: a reader who collapsed the
-     list because the list was long watched the cards collapse too. */
+  /* Two controls, two jobs. The group heading folds the source list; the
+     pair beside Run folds the answer blocks. Folding one never folds the other. */
   const buttonsMatching = (tree, text) =>
     collect(tree, (node) => node.type === 'button' && texts(node).join('') === text)
   const foldButtonsIn = (tree) => buttonsMatching(tree, 'sql.foldCards')
   const unfoldButtonsIn = (tree) => buttonsMatching(tree, 'sql.unfoldCards')
-  const foldPicksIn = (tree) => buttonsMatching(tree, 'sql.foldPicks')
-  const unfoldPicksIn = (tree) => buttonsMatching(tree, 'sql.unfoldPicks')
   check(
     'sql page: the card pair is drawn once, by Run',
     fanTree && foldButtonsIn(fanTree).length === 1 && unfoldButtonsIn(fanTree).length === 1,
     fanTree ? `fold ${foldButtonsIn(fanTree).length}, unfold ${unfoldButtonsIn(fanTree).length}` : 'no tree',
   )
   check(
-    'sql page: the list pair is drawn once, by the sources',
-    fanTree && foldPicksIn(fanTree).length === 1 && unfoldPicksIn(fanTree).length === 1,
-    fanTree ? `fold ${foldPicksIn(fanTree).length}, unfold ${unfoldPicksIn(fanTree).length}` : 'no tree',
+    'sql page: the source group has one fold control, drawn by its heading',
+    fanTree &&
+      collect(fanTree, (node) => String(node.props.className || '') === 'dbmcp-group-head dbmcp-pick-group-head')
+        .map((head) => collect(head, (node) => /\bdbmcp-fold\b/.test(String(node.props.className || ''))).length)
+        .join('|') === '1' &&
+      collect(fanTree, (node) => node.type === 'button' && /^sql\.(fold|unfold)Picks$/.test(texts(node).join(''))).length === 0,
+    fanTree ? 'heading fold missing or old list pair still present' : 'no tree',
   )
   check(
     'sql page: the fold pair is not in the card header',
@@ -4373,18 +4707,15 @@ if (typeof SqlPanel !== 'function') {
           .map((row) => collect(row, (node) => node.type === 'button').map((node) => texts(node).join('')))
       : []
     const withCards = rows.filter((labels) => labels.includes('sql.foldCards'))
-    const withPicks = rows.filter((labels) => labels.includes('sql.foldPicks'))
     check(
-      'sql page: the card pair sits beside Run and the list pair beside the ticks',
+      'sql page: the card pair sits beside Run',
       withCards.length === 1 &&
-        withCards[0].some((labels) => labels.includes('sql.run')) &&
-        withPicks.length === 1 &&
-        withPicks[0].includes('sql.pickAll'),
-      `${withCards.map((l) => l.join('+')).join(' | ')} / ${withPicks.map((l) => l.join('+')).join(' | ')}`,
+        withCards[0].some((labels) => labels.includes('sql.run')),
+      withCards.map((l) => l.join('+')).join(' | '),
     )
     check(
-      'sql page: a row carries one pair, never both',
-      rows.every((labels) => !(labels.includes('sql.foldCards') && labels.includes('sql.foldPicks'))),
+      'sql page: the card pair never appears beside the tick controls',
+      rows.every((labels) => !(labels.includes('sql.foldCards') && labels.includes('sql.pickAll'))),
       rows.map((labels) => labels.join('+')).join(' | '),
     )
   }
@@ -4466,167 +4797,267 @@ if (typeof SqlPanel !== 'function') {
       staleTick ? `${foldButtonsIn(staleTick).length}/${unfoldButtonsIn(staleTick).length}` : 'no tree',
     )
   }
-  /* The list pair is a fold of the list, and folding keeps the ticked rows. It
-     is the answer the user gave by hand: "folded shows only what is ticked,
-     unfolded shows everything" — so the state of the two must be readable from
-     the drawing, not merely remembered somewhere. */
+  /* The SQL picker is the Data sources list narrowed to its rows: the same
+     named groups, the unnamed bucket last, and one fold control per group.
+     The open state is passed in from the page, not owned by the picker. */
+  const groupedShards = [
+    { id: 'shard-a', name: 'A', kind: 'gauss', group: 'gauss' },
+    { id: 'shard-b', name: 'B', kind: 'gauss', group: 'gauss' },
+    { id: 'shard-f', name: 'F', kind: 'firebird', group: 'firebird' },
+    { id: 'shard-u', name: 'U', kind: 'postgres' },
+  ]
+  const pickerNames = mod.__test.sourceGroupNames(groupedShards, [])
+  const pickerTitles = pickerNames.map((name) => name || 'group.unassigned').concat('group.unassigned')
   {
-    const twoRows = render('sql page list pair', () => SqlPanel({ t, sources: shards, ticked: ['shard-a'] }))
-    check(
-      'sql page: a list with two rows gets its own pair, one copy of each',
-      twoRows && foldPicksIn(twoRows).length === 1 && unfoldPicksIn(twoRows).length === 1,
-      twoRows ? `${foldPicksIn(twoRows).length}/${unfoldPicksIn(twoRows).length}` : 'no tree',
-    )
-    const oneRow = render('sql page single source', () => SqlPanel({ t, sources: [shards[0]], ticked: ['shard-a'] }))
-    check(
-      'sql page: a one-row list has nothing to fold and gets no list pair',
-      oneRow && foldPicksIn(oneRow).length === 0 && unfoldPicksIn(oneRow).length === 0,
-      oneRow ? `${foldPicksIn(oneRow).length}/${unfoldPicksIn(oneRow).length}` : 'no tree',
-    )
-    const foldedRows = (props) => {
-      const tree = render('sql page folded list', () => SqlPanel({ t, sources: shards, ...props }))
-      return tree ? collect(tree, (node) => /dbmcp-item-pick/.test(String(node.props.className || ''))).length : -1
-    }
-    check(
-      'sql page: a folded list keeps only the ticked rows',
-      foldedRows({ ticked: ['shard-a'], pickFolded: true }) === 1,
-      String(foldedRows({ ticked: ['shard-a'], pickFolded: true })),
-    )
-    check(
-      'sql page: an unfolded list shows every row whatever is ticked',
-      foldedRows({ ticked: ['shard-a'], pickFolded: false }) === 2,
-      String(foldedRows({ ticked: ['shard-a'], pickFolded: false })),
-    )
-    const toldApart = (props) => {
-      const tree = render('sql page list pair state', () => SqlPanel({ t, sources: shards, ...props }))
-      if (!tree) return ''
-      return foldPicksIn(tree)
-        .concat(unfoldPicksIn(tree))
-        .map((node) => `${texts(node).join('')}:${String(node.props.disabled)}`)
-        .join('|')
-    }
-    check(
-      'sql page: the list pair says which way it will go',
-      toldApart({ ticked: ['shard-a'], pickFolded: false }) === 'sql.foldPicks:false|sql.unfoldPicks:true',
-      toldApart({ ticked: ['shard-a'], pickFolded: false }),
-    )
-    check(
-      'sql page: folded, the list pair offers the way back only',
-      toldApart({ ticked: ['shard-a'], pickFolded: true }) === 'sql.foldPicks:true|sql.unfoldPicks:false',
-      toldApart({ ticked: ['shard-a'], pickFolded: true }),
-    )
-    /* Folding an empty selection would draw an empty box, which reads as a
-       broken list rather than as a fold — so the button holds, and the page
-       explains it. */
-    check(
-      'sql page: with nothing ticked the list cannot be folded away',
-      toldApart({ ticked: [], pickFolded: false }) === 'sql.foldPicks:true|sql.unfoldPicks:true',
-      toldApart({ ticked: [], pickFolded: false }),
-    )
-    const emptyFoldTexts = paintTexts('folded list empty', { t, sources: shards, ticked: [], pickFolded: true })
-    check(
-      'sql page: a folded list with no ticks says how to get out',
-      emptyFoldTexts.includes('sql.pickFoldEmpty'),
-      emptyFoldTexts.join('|'),
-    )
-    /* Folded with the ticks intact but hidden by the search is a different
-       sentence: the fix is the search box, not the pair. Naming the wrong cause
-       would send the reader to a button that cannot help. */
-    const hiddenFoldTexts = paintTexts('folded list hidden', {
+    const toggles = []
+    const grouped = sqlPaint('grouped picker', {
       t,
-      sources: shards,
+      sources: groupedShards,
       ticked: ['shard-a'],
-      sourceQuery: 'shard-b',
-      pickFolded: true,
+      collapsed: ['gauss'],
+      onToggleGroup: (name) => toggles.push(name),
     })
+    const sections = grouped
+      ? collect(grouped, (node) => node.type === 'section' && /\bdbmcp-group\b/.test(String(node.props.className || '')))
+      : []
+    const shape = sections.map((section) => ({
+      name: texts(collect(section, (node) => node.props.className === 'dbmcp-group-name')[0] || {}).join(''),
+      fold: collect(section, (node) => /\bdbmcp-fold\b/.test(String(node.props.className || '')))[0],
+      box: collect(section, (node) => /\bdbmcp-group-pick\b/.test(String(node.props.className || '')))[0],
+      rows: collect(section, (node) => /\bdbmcp-item-pick\b/.test(String(node.props.className || ''))).length,
+    }))
     check(
-      'sql page: folded with the ticks hidden by the search says the search did it',
-      hiddenFoldTexts.includes('sql.pickFoldHidden') && !hiddenFoldTexts.includes('sql.pickFoldEmpty'),
-      hiddenFoldTexts.join('|'),
+      'sql picker: one heading per group, named groups and the unnamed bucket',
+      shape.map((entry) => entry.name).join('|') === pickerTitles.join('|'),
+      `${shape.map((entry) => entry.name).join('|')} vs ${pickerTitles.join('|')}`,
     )
-    /* A search that matched nothing is the search's own story, which the page
-       already tells above; adding the fold sentence to it would name a cause
-       that is not there. */
-    const noMatchTexts = paintTexts('folded list no match', {
-      t,
-      sources: shards,
-      ticked: ['shard-a'],
-      sourceQuery: 'zzz',
-      pickFolded: true,
-    })
     check(
-      'sql page: a folded list whose search matched nothing says only that',
-      noMatchTexts.includes('sql.sourceFilterEmpty') &&
-        !noMatchTexts.includes('sql.pickFoldEmpty') &&
-        !noMatchTexts.includes('sql.pickFoldHidden'),
-      noMatchTexts.join('|'),
+      'sql picker: each group heading carries one fold control',
+      shape.length === 3 && shape.every((entry) => entry.fold && entry.fold.type === 'button'),
+      shape.map((entry) => (entry.fold ? entry.fold.type : 'missing')).join('|'),
     )
-    /* The sentence that names the search as the cause tells the reader to
-       unfold, so the unfold button has to be there when that sentence is drawn.
-       A search that hides every ticked row leaves no rows, and drawing the pair
-       only while rows exist took the way back away exactly then. */
-    const hiddenPair = (sourceQuery) => {
-      const tree = render('sql page hidden pair', () =>
-        SqlPanel({ t, sources: shards, ticked: ['shard-a'], sourceQuery, pickFolded: true }),
-      )
-      if (!tree) return ''
-      return foldPicksIn(tree)
-        .concat(unfoldPicksIn(tree))
-        .map((node) => `${texts(node).join('')}:${String(node.props.disabled)}`)
-        .join('|')
+    check(
+      'sql picker: each group heading carries one select-all checkbox',
+      shape.length === 3 &&
+        shape.every(
+          (entry) =>
+            entry.box &&
+            entry.box.type === 'input' &&
+            entry.box.props.type === 'checkbox' &&
+            entry.box.props.className === 'dbmcp-group-pick',
+        ),
+      shape.map((entry) => (entry.box ? `${entry.box.type}:${entry.box.props.type}` : 'missing')).join('|'),
+    )
+    const pickerOrder = pickerNames.concat('')
+    const expandedInOrder = shape.map((entry) => entry.fold && entry.fold.props['aria-expanded']).join('|')
+    const expectedExpanded = pickerOrder.map((name) => name !== 'gauss').join('|')
+    check(
+      'sql picker: the page collapsed set decides which groups are open',
+      expandedInOrder === expectedExpanded,
+      `${expandedInOrder} vs ${expectedExpanded}`,
+    )
+    const rowsInOrder = shape.map((entry) => entry.rows).join('|')
+    const expectedRows = pickerOrder.map((name) => (name === 'gauss' ? 0 : name === 'firebird' ? 1 : 1)).join('|')
+    check(
+      'sql picker: a folded group hides only its own rows',
+      rowsInOrder === expectedRows,
+      `${rowsInOrder} vs ${expectedRows}`,
+    )
+    for (const entry of shape) {
+      if (entry.fold && typeof entry.fold.props.onClick === 'function') entry.fold.props.onClick()
     }
+    const groupNamesForClicks = pickerNames.concat('')
     check(
-      'sql page: folded with every row hidden, the way back is still drawn',
-      hiddenPair('shard-b') === 'sql.foldPicks:true|sql.unfoldPicks:false' &&
-        hiddenPair('zzz') === 'sql.foldPicks:true|sql.unfoldPicks:false',
-      `${hiddenPair('shard-b')} / ${hiddenPair('zzz')}`,
+      'sql picker: clicking a group fold asks the shared page state to flip that group',
+      toggles.length === 3 && toggles.every((name, index) => name === groupNamesForClicks[index]),
+      JSON.stringify(toggles),
     )
-    /* The exception above is only for a folded list. Unfolded with nothing
-       shown, there is nothing to fold and no way back to offer, so the pair
-       stays away. */
-    const unfoldedEmptyPair = (() => {
-      const tree = render('sql page no rows unfolded', () =>
-        SqlPanel({ t, sources: shards, ticked: ['shard-a'], sourceQuery: 'zzz' }),
-      )
-      if (!tree) return ''
-      return `${foldPicksIn(tree).length}/${unfoldPicksIn(tree).length}`
-    })()
     check(
-      'sql page: unfolded with nothing shown, an empty list gets no pair',
-      unfoldedEmptyPair === '0/0',
-      unfoldedEmptyPair,
-    )
-    /* Unfolded, a hidden tick is not worth a sentence at all: the row is there,
-       just below the search. */
-    const hiddenUnfolded = paintTexts('unfolded list hidden', {
-      t,
-      sources: shards,
-      ticked: ['shard-a'],
-      sourceQuery: 'shard-b',
-      pickFolded: false,
-    })
-    check(
-      'sql page: unfolded, a hidden tick gets no fold sentence',
-      !hiddenUnfolded.includes('sql.pickFoldEmpty') && !hiddenUnfolded.includes('sql.pickFoldHidden'),
-      hiddenUnfolded.join('|'),
-    )
-    /* The fold clicks must reach the page, or the pair is a decoration. */
-    const clicks = []
-    const wired = render('sql page list pair clicks', () =>
-      SqlPanel({ t, sources: shards, ticked: ['shard-a'], onPickFold: (folded) => clicks.push(folded) }),
-    )
-    if (wired) {
-      const fold = foldPicksIn(wired)[0]
-      const unfold = unfoldPicksIn(wired)[0]
-      if (fold && typeof fold.props.onClick === 'function') fold.props.onClick()
-      if (unfold && typeof unfold.props.onClick === 'function') unfold.props.onClick()
-    }
-    check(
-      'sql page: the list pair reports which way it was clicked',
-      clicks.length === 2 && clicks[0] === true && clicks[1] === false,
-      JSON.stringify(clicks),
+      'sql picker: clicking does not flip a private copy of the state',
+      shape.map((entry) => entry.fold && entry.fold.props['aria-expanded']).join('|') === expectedExpanded,
+      shape.map((entry) => entry.fold && entry.fold.props['aria-expanded']).join('|'),
     )
   }
+  {
+    const boxesOf = (tree) =>
+      collect(tree, (node) => node.type === 'input' && node.props.className === 'dbmcp-group-pick')
+    const boxClicks = []
+    const partial = sqlPaint('group select partial', {
+      t,
+      sources: groupedShards,
+      ticked: ['shard-a'],
+      onTicked: (next) => boxClicks.push(next),
+    })
+    const partialBoxes = boxesOf(partial)
+    check(
+      'sql picker: a group box is checked only when every row in it is ticked',
+      partial &&
+        partialBoxes.length === 3 &&
+        partialBoxes.map((box) => box.props.checked).join('|') === 'false|false|false',
+      partialBoxes.map((box) => box.props.checked).join('|'),
+    )
+    /* pickerOrder is alphabetical: firebird, gauss, ungrouped. */
+    if (partialBoxes[1] && typeof partialBoxes[1].props.onChange === 'function') partialBoxes[1].props.onChange()
+    const full = sqlPaint('group select full', {
+      t,
+      sources: groupedShards,
+      ticked: ['shard-a', 'shard-b', 'shard-u'],
+      onTicked: (next) => boxClicks.push(next),
+      busy: true,
+    })
+    const fullBoxes = boxesOf(full)
+    check(
+      'sql picker: a group box reflects its group without claiming another, and busy disables it',
+      full &&
+        fullBoxes.length === 3 &&
+        fullBoxes.map((box) => box.props.checked).join('|') === 'false|true|true' &&
+        fullBoxes.every((box) => box.props.disabled === true),
+      fullBoxes.map((box) => `${box.props.checked}:${box.props.disabled}`).join('|'),
+    )
+    const selected = sqlPaint('group select clear', {
+      t,
+      sources: groupedShards,
+      ticked: ['shard-a', 'shard-b', 'shard-u'],
+      onTicked: (next) => boxClicks.push(next),
+    })
+    const selectedBoxes = boxesOf(selected)
+    if (selectedBoxes[1] && typeof selectedBoxes[1].props.onChange === 'function') selectedBoxes[1].props.onChange()
+    if (selectedBoxes[2] && typeof selectedBoxes[2].props.onChange === 'function') selectedBoxes[2].props.onChange()
+    const narrowed = sqlPaint('group select narrowed', {
+      t,
+      sources: groupedShards,
+      ticked: ['shard-a'],
+      sourceQuery: 'shard-b',
+      onTicked: (next) => boxClicks.push(next),
+    })
+    const narrowedBoxes = boxesOf(narrowed)
+    if (narrowedBoxes[0] && typeof narrowedBoxes[0].props.onChange === 'function') narrowedBoxes[0].props.onChange()
+    check(
+      'sql picker: group boxes tick the rest of a group and clear only that group',
+      JSON.stringify(boxClicks.slice(0, 4)) ===
+        JSON.stringify([
+          ['shard-a', 'shard-b'],
+          ['shard-u'],
+          ['shard-a', 'shard-b'],
+          ['shard-a', 'shard-b'],
+        ]),
+      JSON.stringify(boxClicks),
+    )
+    check(
+      'sql picker: a narrowed group box leaves hidden sources and their ticks alone',
+      Boolean(narrowed) && narrowedBoxes.length === 1,
+      narrowed ? `${narrowedBoxes.length} boxes` : 'no tree',
+    )
+  }
+  {
+    /* A table whose sources were never grouped keeps the plain list it had
+       before grouping existed: no heading for one unnamed bucket. */
+    const allLoose = sqlPaint('only ungrouped', {
+      t,
+      sources: [{ id: 'one', name: 'One', kind: 'sqlite' }, { id: 'two', name: 'Two', kind: 'sqlite' }],
+    })
+    check(
+      'sql picker: an all-ungrouped list has no group headings',
+      allLoose &&
+        collect(allLoose, (node) => /\bdbmcp-group-head\b/.test(String(node.props.className || ''))).length === 0 &&
+        collect(allLoose, (node) => /\bdbmcp-item-pick\b/.test(String(node.props.className || ''))).length === 2,
+      allLoose ? 'headings present or rows missing' : 'no tree',
+    )
+  }
+  {
+    /* Every grouped list renames through the same shared control. The SQL
+       picker used to draw its own headings and only fold them. */
+    const edits = []
+    let saves = 0
+    let cancels = 0
+    const tools = {
+      editingGroup: null,
+      setEditingGroup: (value) => {
+        if (value === null) cancels += 1
+        else edits.push(value)
+      },
+      renameGroup: () => {
+        saves += 1
+      },
+      removeGroup: () => {},
+      pendingGroupDelete: null,
+      setPendingGroupDelete: () => {},
+    }
+    const idle = sqlPaint('group rename idle', { t, sources: groupedShards, groupTools: tools })
+    const gaussName = collect(idle, (node) => node.props.className === 'dbmcp-group-name is-renamable').find((node) =>
+      texts(node).includes('gauss'),
+    )
+    check('sql picker: a named group title is renamable', Boolean(gaussName) && typeof gaussName.props.onDoubleClick === 'function')
+    if (gaussName) gaussName.props.onDoubleClick()
+    check(
+      'sql picker: double-click asks for an edit of that group',
+      edits.length === 1 && edits[0].from === 'gauss' && edits[0].name === 'gauss',
+      JSON.stringify(edits),
+    )
+    const editingTools = { ...tools, editingGroup: { from: 'gauss', name: 'gauss-prod' } }
+    const editing = sqlPaint('group rename editing', { t, sources: groupedShards, groupTools: editingTools })
+    const form = collect(
+      editing,
+      (node) => node.type === 'form' && node.props.className === 'dbmcp-group-edit',
+    )[0]
+    const box = form ? collect(form, (node) => node.type === 'input' && node.props.className === 'dbmcp-input')[0] : null
+    check(
+      'sql picker: the group title turns into the shared rename form',
+      Boolean(form) && Boolean(box) && box.props.value === 'gauss-prod',
+    )
+    if (box) box.props.onChange({ target: { value: 'gauss-next' } })
+    check(
+      'sql picker: typing in the rename box keeps the original group as the source',
+      edits.length === 2 && edits[1].from === 'gauss' && edits[1].name === 'gauss-next',
+      JSON.stringify(edits),
+    )
+    let prevented = false
+    if (form) form.props.onSubmit({ preventDefault: () => { prevented = true } })
+    check('sql picker: submitting the rename form saves the group', prevented && saves === 1, `prevented ${prevented}, saves ${saves}`)
+    if (box) box.props.onKeyDown({ key: 'Escape' })
+    const cancel = form
+      ? collect(form, (node) => node.type === 'button' && texts(node).join('') === 'group.cancel')[0]
+      : null
+    if (cancel && typeof cancel.props.onClick === 'function') cancel.props.onClick()
+    check('sql picker: Escape and cancel both leave rename mode', cancels === 2, `cancels ${cancels}`)
+    check(
+      'sql picker: group management stays fold and rename, with no delete button',
+      Boolean(idle) && collect(idle, (node) => node.props.className === 'dbmcp-group-actions').length === 0,
+    )
+    const deleteTools = { ...editingTools, editingGroup: null }
+    const managed = mod.__test.SourceGroupList({
+      t,
+      sections: [{ name: 'gauss', items: groupedShards.slice(0, 2) }],
+      collapsed: [],
+      checkedIds: ['shard-a'],
+      onToggleGroup: () => {},
+      onToggleGroupItems: () => {},
+      renderItem: (source) => ({ type: 'row', props: { key: source.id }, children: [] }),
+      groupTools: deleteTools,
+      allowDelete: true,
+    })
+    check(
+      'group list: the Data sources page keeps its two-step delete control',
+      collect(managed, (node) => node.props.className === 'dbmcp-group-actions').length === 1,
+    )
+  }
+  /* Wiring: the page owns the collapsed set and hands it, with the same
+     flipper the Data sources list uses, to the SQL picker. */
+  check(
+    'panels: the SQL picker reads and writes the shared collapsed groups',
+    /h\(SqlPanel,\s*\{[\s\S]{0,2500}?collapsed,\s*onToggleGroup:\s*toggleFolded/.test(appSource),
+    'SqlPanel is not wired to collapsed/toggleFolded',
+  )
+  check(
+    'panels: the SQL panel carries no private source-fold state',
+    !/sqlPicksFolded|pickFolded|onPickFold/.test(appSource),
+    'old private picker fold state remains',
+  )
+  check(
+    'panels: the SQL picker receives the shared group rename callbacks',
+    /h\(SqlPanel,\s*\{[\s\S]{0,1800}?groupTools:\s*sourceGroupTools/.test(appSource),
+    'SqlPanel is not wired to sourceGroupTools',
+  )
 
   /* Two sources answered the same question and their answers sit on the page
      one after another. Without a boundary the second card's id reads as a

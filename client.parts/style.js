@@ -2053,7 +2053,16 @@
         align-items: center;
         gap: 8px;
         flex-wrap: wrap;
-        margin: 2px 0 8px;
+        /* The list scrolls under its own toolbar: the title, group box, write
+           switch and fold controls stay pinned at the top of the page. The
+           opaque layer and the hairline keep the rows from reading through it. */
+        position: sticky;
+        top: 0;
+        z-index: 4;
+        margin: -8px 0 8px;
+        padding: 8px 0 4px;
+        background: var(--dsw-alias-bg-layer-1);
+        box-shadow: 0 1px 0 var(--dsw-alias-border-l1);
       }
       .dbmcp-list-head .dbmcp-card-title {
         margin-right: 4px;
@@ -2979,6 +2988,14 @@
       .dbmcp-sql-pick-search {
         margin: 4px 0 2px;
       }
+      .dbmcp-pick-group-head {
+        padding: 2px 4px 0;
+      }
+      /* The SQL picker is the Data sources card list, not the one-line export
+         picker: keep the card's own padding and row gap. */
+      .dbmcp-sql-pick-list .dbmcp-item {
+        padding: 6px 9px;
+      }
       .dbmcp-sql-search .dbmcp-sql-filter,
       .dbmcp-sql-pick-search .dbmcp-sql-pick-find {
         width: 220px;
@@ -3086,6 +3103,52 @@
         font-size: 12px;
         color: var(--dsw-alias-label-secondary);
         word-break: break-all;
+      }
+      /* DBeaver's Navigator folders, in its own order: a named folder is a
+         heading with its own pick box, and nesting is a quiet guide line so
+         the connection cards stay the loudest thing in the tree. */
+      .dbmcp-scan-tree {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        min-width: 0;
+        margin-top: 10px;
+      }
+      .dbmcp-scan-folder {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        min-width: 0;
+      }
+      .dbmcp-import-folder-head {
+        min-width: 0;
+        padding: 1px 2px;
+      }
+      .dbmcp-import-folder-head .dbmcp-group-pick {
+        flex: 0 0 14px;
+        margin: 0;
+      }
+      .dbmcp-import-folder-head .dbmcp-group-pick:disabled {
+        cursor: default;
+        opacity: 0.45;
+      }
+      .dbmcp-import-folder-head .dbmcp-group-name {
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      .dbmcp-import-folder-head .dbmcp-hint {
+        margin-left: auto;
+        flex: 0 0 auto;
+        font-variant-numeric: tabular-nums;
+      }
+      .dbmcp-scan-folder-body {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        min-width: 0;
+        margin-left: 7px;
+        padding-left: 12px;
+        border-left: 1px solid var(--dsw-alias-border-l1);
       }
       .dbmcp-scan-bar {
         position: sticky;

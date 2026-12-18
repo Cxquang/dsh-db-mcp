@@ -21,6 +21,42 @@ report of each version in more detail.
 
 ## [Unreleased]
 
+### Added
+- **The DBeaver import page mirrors the DBeaver Navigator tree.** Each workspace
+  file shows its declared folders in order and nested by path, including empty
+  folders and legacy parent-only entries, with root connections left loose. Each
+  folder heading carries a checkbox that selects every importable connection in
+  its subtree (ignoring already-added, unmappable and filtered-out rows), clears
+  only its own rows when complete, shows a partial dash, and leaves selection
+  untouched when folded. The arrows fold branches; the search narrows the tree.
+- **The Data sources list header stays pinned and can fold every group at once.**
+  **Fold all** and **Unfold all** sit beside the selection controls, and their state
+  is kept by group name alongside each group's own arrow.
+- **The SQL source picker uses the Data sources grouping.** It draws the same named
+  group headings and **Ungrouped** section, folds from the same page-level collapsed
+  set, and follows **Fold all** / **Unfold all** from the Data sources header. Each
+  group heading also carries the same select-all checkbox as the Data sources list:
+  it ticks every shown source in its group, and clears that group when all of them
+  are already ticked. The source search and the plain list for an all-ungrouped
+  registry are unchanged. Double-clicking a named group title renames it in place
+  through the same shared group editor as the Data sources page.
+
+### Changed
+- **The Share page's source list reuses that same grouping.** Its export picker now
+  renders the grouped source cards with shared folding, group select-all and
+  double-click rename, while its tick set and export stay independent. The SQL and
+  Share pickers offer folding and renaming only; group deletion remains on the Data
+  sources page.
+- **SQL picker rows reuse the Data sources card.** They show the same engine
+  badge, name, connection target, copyable identifier chip, drag handle and
+  double-click rename, and the picker search reads the visible connection
+  target. The trailing test, schema, edit and delete buttons, the writable and
+  DDL switches and the probe status stay on the Data sources page, and the
+  picker search no longer reads probe messages.
+- Source rows in the SQL picker no longer repeat their group as a trailing hint; the
+  group heading shows it once. The old picker-only **Fold list** / **Unfold list**
+  controls are gone.
+
 ## [3.5.0] - 2026-12-17
 
 ### Added

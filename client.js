@@ -213,6 +213,10 @@ window.__ModuleLoader__.load({
         'sources.idCopied': 'copied',
         'sources.selectAll': 'Select all {n}',
         'sources.selectNone': 'Clear selection',
+        'list.foldAll': 'Fold all',
+        'list.foldAllHint': 'Fold every group in the list; the SQL page source list follows',
+        'list.unfoldAll': 'Unfold all',
+        'list.unfoldAllHint': 'Unfold every group; the SQL page source list follows',
         'form.edit': 'Edit {name}',
         'form.name': 'Display name',
         'form.id': 'Identifier',
@@ -278,6 +282,8 @@ window.__ModuleLoader__.load({
         'import.matches': '{n} of {total}',
         'import.selectAll': 'Select all',
         'import.selectAllVisible': 'Select the {n} shown',
+        'import.groupPick': 'Select or clear every importable connection in this folder',
+        'import.groupNone': 'Nothing in this folder can be imported',
         'import.selectionNote': '{all} ticked overall, {shown} of them currently shown',
         'import.credentialsMissing': 'not present — the password has to be typed in manually later',
         'import.copyReason': 'Copy',
@@ -704,14 +710,8 @@ window.__ModuleLoader__.load({
         'sql.pickAllHint': 'Tick every data source the search is showing; the others keep what they had',
         'sql.pickNoneHint': 'Untick the data sources the search is showing; the others keep their tick',
         'sql.sourceFilter': 'Find a data source',
-        'sql.sourceFilterHint': 'Name, identifier, group or type',
+        'sql.sourceFilterHint': 'Name, identifier, group, type or target',
         'sql.sourceFilterEmpty': 'No data source matches that search.',
-        'sql.foldPicks': 'Fold list',
-        'sql.foldPicksHint': 'Show only the ticked data sources',
-        'sql.unfoldPicks': 'Unfold list',
-        'sql.unfoldPicksHint': 'Show every data source again',
-        'sql.pickFoldEmpty': 'The list is folded and nothing is ticked. Unfold it to tick a source.',
-        'sql.pickFoldHidden': 'The search is hiding every source you ticked. Clear the box, or unfold the list.',
         'sql.statement': 'Statement',
         'sql.placeholder': 'select id, name from customer where id > 100',
         'sql.maxRows': 'Rows per source',
@@ -1122,6 +1122,10 @@ window.__ModuleLoader__.load({
         'sources.idCopied': '已复制',
         'sources.selectAll': '全选 {n} 个',
         'sources.selectNone': '取消全选',
+        'list.foldAll': '折叠全部',
+        'list.foldAllHint': '收起列表中的全部分组，SQL 页的数据源列表也会同步',
+        'list.unfoldAll': '展开全部',
+        'list.unfoldAllHint': '展开所有分组，SQL 页的数据源列表也会同步',
         'form.edit': '编辑 {name}',
         'form.name': '显示名称',
         'form.id': '标识符',
@@ -1186,6 +1190,8 @@ window.__ModuleLoader__.load({
         'import.matches': '{n} / {total}',
         'import.selectAll': '全选',
         'import.selectAllVisible': '勾选这 {n} 个',
+        'import.groupPick': '勾选或取消该分组内所有可导入的连接',
+        'import.groupNone': '该分组内没有可导入的连接',
         'import.selectionNote': '共勾选 {all} 个，其中 {shown} 个在当前筛选结果里',
         'import.credentialsMissing': '不存在——口令需要稍后手动填写',
         'import.copyReason': '复制',
@@ -1612,14 +1618,8 @@ window.__ModuleLoader__.load({
         'sql.pickAllHint': '勾上搜索到的数据源；没显示出来的保持原样',
         'sql.pickNoneHint': '取消勾选搜索到的数据源；没显示出来的保持原样',
         'sql.sourceFilter': '查找数据源',
-        'sql.sourceFilterHint': '名称、标识符、分组或类型',
+        'sql.sourceFilterHint': '名称、标识符、分组、类型或连接目标',
         'sql.sourceFilterEmpty': '没有符合这个搜索的数据源。',
-        'sql.foldPicks': '折叠列表',
-        'sql.foldPicksHint': '只显示已经勾选的数据源',
-        'sql.unfoldPicks': '展开列表',
-        'sql.unfoldPicksHint': '重新显示所有数据源',
-        'sql.pickFoldEmpty': '列表已折叠，而且一个都没勾。展开后就能勾选数据源。',
-        'sql.pickFoldHidden': '勾上的数据源都被这个搜索藏起来了。清掉搜索框，或者展开列表。',
         'sql.statement': '语句',
         'sql.placeholder': 'select id, name from customer where id > 100',
         'sql.maxRows': '每源行数',
@@ -3969,7 +3969,16 @@ window.__ModuleLoader__.load({
         align-items: center;
         gap: 8px;
         flex-wrap: wrap;
-        margin: 2px 0 8px;
+        /* The list scrolls under its own toolbar: the title, group box, write
+           switch and fold controls stay pinned at the top of the page. The
+           opaque layer and the hairline keep the rows from reading through it. */
+        position: sticky;
+        top: 0;
+        z-index: 4;
+        margin: -8px 0 8px;
+        padding: 8px 0 4px;
+        background: var(--dsw-alias-bg-layer-1);
+        box-shadow: 0 1px 0 var(--dsw-alias-border-l1);
       }
       .dbmcp-list-head .dbmcp-card-title {
         margin-right: 4px;
@@ -4895,6 +4904,14 @@ window.__ModuleLoader__.load({
       .dbmcp-sql-pick-search {
         margin: 4px 0 2px;
       }
+      .dbmcp-pick-group-head {
+        padding: 2px 4px 0;
+      }
+      /* The SQL picker is the Data sources card list, not the one-line export
+         picker: keep the card's own padding and row gap. */
+      .dbmcp-sql-pick-list .dbmcp-item {
+        padding: 6px 9px;
+      }
       .dbmcp-sql-search .dbmcp-sql-filter,
       .dbmcp-sql-pick-search .dbmcp-sql-pick-find {
         width: 220px;
@@ -5002,6 +5019,52 @@ window.__ModuleLoader__.load({
         font-size: 12px;
         color: var(--dsw-alias-label-secondary);
         word-break: break-all;
+      }
+      /* DBeaver's Navigator folders, in its own order: a named folder is a
+         heading with its own pick box, and nesting is a quiet guide line so
+         the connection cards stay the loudest thing in the tree. */
+      .dbmcp-scan-tree {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        min-width: 0;
+        margin-top: 10px;
+      }
+      .dbmcp-scan-folder {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        min-width: 0;
+      }
+      .dbmcp-import-folder-head {
+        min-width: 0;
+        padding: 1px 2px;
+      }
+      .dbmcp-import-folder-head .dbmcp-group-pick {
+        flex: 0 0 14px;
+        margin: 0;
+      }
+      .dbmcp-import-folder-head .dbmcp-group-pick:disabled {
+        cursor: default;
+        opacity: 0.45;
+      }
+      .dbmcp-import-folder-head .dbmcp-group-name {
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      .dbmcp-import-folder-head .dbmcp-hint {
+        margin-left: auto;
+        flex: 0 0 auto;
+        font-variant-numeric: tabular-nums;
+      }
+      .dbmcp-scan-folder-body {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        min-width: 0;
+        margin-left: 7px;
+        padding-left: 12px;
+        border-left: 1px solid var(--dsw-alias-border-l1);
       }
       .dbmcp-scan-bar {
         position: sticky;
@@ -7669,6 +7732,11 @@ window.__ModuleLoader__.load({
       const onConsent = props.onConsent || ignoreSql
       const onTicked = props.onTicked || ignoreSql
       const onRun = props.onRun || ignoreSql
+      /* The source list is the same grouped list as the Data sources page,
+         folded by the same remembered group names. The picker owns none of
+         that state: it receives the folded set and reports a toggle. */
+      const collapsedGroups = Array.isArray(props.collapsed) ? props.collapsed.map((name) => String(name)) : []
+      const onToggleGroup = props.onToggleGroup || ignoreSql
       /* The merged table's view state: which column orders it and what each
          filter box holds. Both are the reader's transient decision about an
          answer already on screen, so they arrive as props like everything else
@@ -7701,8 +7769,10 @@ window.__ModuleLoader__.load({
          what the next run will touch while the tick buttons keep working over
          every source. It is one flag rather than a set of ids — the list is a
          view of a list, not a per-row decision like the cards. */
-      const pickFolded = props.pickFolded === true
-      const onPickFold = props.onPickFold || ignoreSql
+      /* A search narrows what the picker shows, so only groups with a visible
+         row are drawn. The folded set is the page's, shared by group name. */
+      const pickGroupNames = sourceGroupNames(shownSources, [])
+      const pickSections = sourceGroupSections(shownSources, pickGroupNames, true)
       /* The completion arrives as data: which candidates, which is highlighted,
          and whether the list is open are all decided by the page. The panel
          only turns keys into those decisions, and it owns no state to do it. */
@@ -7721,14 +7791,34 @@ window.__ModuleLoader__.load({
         const target = event && event.target
         if (target && typeof target.selectionStart === 'number') onCaret(target.selectionStart)
       }
-      const pickRows = pickFolded ? shownSources.filter((source) => ticked.includes(source.id)) : shownSources
-      /* Folding with nothing ticked would leave an empty box and no row left to
-         tick, which reads as a bug rather than as a fold. */
-      const pickFoldIdle = !shownSources.some((source) => ticked.includes(source.id))
       const flip = (id) => {
         const next = ticked.includes(id) ? ticked.filter((item) => item !== id) : ticked.concat([id])
         onTicked(next)
       }
+      /* A group checkbox is the same select-all switch as on the Data sources
+         page, over the rows this section shows: a partial group becomes fully
+         ticked, and a fully ticked group is cleared without touching any other
+         group or a tick the search is hiding. */
+      const togglePickGroup = (items) => {
+        const ids = items.map((item) => item.id)
+        const allTicked = ids.length > 0 && ids.every((id) => ticked.includes(id))
+        onTicked(allTicked ? ticked.filter((id) => !ids.includes(id)) : [...new Set([...ticked, ...ids])])
+      }
+      /* Each row is the Data sources page's own card renderer, handed down
+         already bound to this page's ticks. A bare render keeps a usable
+         check-list without it. */
+      const drawPickRow =
+        typeof props.renderSourceRow === 'function'
+          ? props.renderSourceRow
+          : (source) =>
+              h(SourceRow, {
+                key: source.id,
+                t,
+                source,
+                checked: ticked.includes(source.id),
+                disabled: busy,
+                onToggle: flip,
+              })
       const answers = result && Array.isArray(result.sources) ? result.sources : []
       const merged = (result && result.merged) || null
       /* Provenance rides beside the rows, never inside them: `columns` and
@@ -7808,43 +7898,6 @@ window.__ModuleLoader__.load({
               ),
             ]
           : []
-      /* The list pair is drawn whenever the picker has more than one row: it
-         folds what the reader can see, and a one-row list has nothing to fold
-         away. Folding keeps the ticked rows, so the tick buttons above it keep
-         speaking for every source rather than for what survived the fold.
-         A folded list keeps the pair even when it shows no rows at all — a
-         search that hides every ticked source leaves an empty box, and the
-         sentence under it says to unfold, so the fold must not take its own
-         way back with it. */
-      const pickFoldButtons = () =>
-        shownSources.length > 1 || pickFolded
-          ? [
-              h(
-                'button',
-                {
-                  key: 'pick-fold',
-                  type: 'button',
-                  className: 'dbmcp-btn is-small is-plain',
-                  title: t('sql.foldPicksHint'),
-                  disabled: pickFolded || pickFoldIdle,
-                  onClick: () => onPickFold(true),
-                },
-                t('sql.foldPicks'),
-              ),
-              h(
-                'button',
-                {
-                  key: 'pick-unfold',
-                  type: 'button',
-                  className: 'dbmcp-btn is-small is-plain',
-                  title: t('sql.unfoldPicksHint'),
-                  disabled: !pickFolded,
-                  onClick: () => onPickFold(false),
-                },
-                t('sql.unfoldPicks'),
-              ),
-            ]
-          : []
       return h(
         Card,
         { title: t('sql.title') },
@@ -7882,7 +7935,6 @@ window.__ModuleLoader__.load({
                       t('sql.pickNone'),
                     )
                   : null,
-                ...pickFoldButtons(),
               ),
               /* The box sits under the buttons and above the list, so what it
                  narrows is what comes after it. It arrives as a prop like the
@@ -7906,54 +7958,24 @@ window.__ModuleLoader__.load({
               shownSources.length === 0
                 ? h('p', { className: 'dbmcp-hint' }, t('sql.sourceFilterEmpty'))
                 : null,
-              /* Folded with nothing left in it has two causes and they need
-                 different answers: nothing is ticked at all (the last tick can
-                 be taken off from inside the fold, and an empty box would read
-                 as a list that failed to draw), or the ticks are real but the
-                 search is hiding them (then the fix is the box above, not the
-                 pair). A search that matched nothing has its own sentence and
-                 gets neither: saying "the list is folded" over it would name the
-                 wrong reason. */
-              pickFolded && shownSources.length > 0 && pickRows.length === 0
-                ? h(
-                    'p',
-                    { className: 'dbmcp-hint' },
-                    sources.some((source) => ticked.includes(source.id))
-                      ? t('sql.pickFoldHidden')
-                      : t('sql.pickFoldEmpty'),
-                  )
-                : null,
-              h(
-                'ul',
-                { className: 'dbmcp-list dbmcp-pick-list' },
-                pickRows.map((source) => {
-                  /* The group is the name the reader gave it, so it is drawn as
-                     typed and never translated. An ungrouped source has `''`
-                     and gets no span at all: an empty span, or a lone dash,
-                     would claim there is a group whose name is blank, and the
-                     row already reads correctly without one. */
-                  const group = String(source.group || '').trim()
-                  return h(
-                    'li',
-                    { key: source.id, className: 'dbmcp-item' + (ticked.includes(source.id) ? ' is-selected' : '') },
-                    h(
-                      'label',
-                      { className: 'dbmcp-item-pick', title: source.target || source.id },
-                      h('input', {
-                        type: 'checkbox',
-                        checked: ticked.includes(source.id),
-                        disabled: busy,
-                        'aria-label': source.name || source.id,
-                        onChange: () => flip(source.id),
-                      }),
-                      h('code', null, source.id),
-                      h('span', null, source.name || ''),
-                      source.kind ? h('span', { className: 'dbmcp-pill' }, source.kind) : null,
-                      group ? h('span', { className: 'dbmcp-hint' }, group) : null,
-                    ),
-                  )
-                }),
-              ),
+              shownSources.length === 0
+                ? null
+                : h(SourceGroupList, {
+                    t,
+                    sections: pickSections,
+                    collapsed: collapsedGroups,
+                    onToggleGroup,
+                    checkedIds: ticked,
+                    onToggleGroupItems: togglePickGroup,
+                    groupDisabled: busy,
+                    renderItem: (source) => drawPickRow(source),
+                    listClassName: 'dbmcp-list dbmcp-pick-list dbmcp-sql-pick-list',
+                    headerClassName: 'dbmcp-group-head dbmcp-pick-group-head',
+                    groupTools: props.groupTools || null,
+                    dragIds: Array.isArray(props.dragIds) ? props.dragIds : [],
+                    onDragEnd: props.onDragEnd,
+                    onDropItems: props.onDropItems,
+                  }),
             ),
         h(
           'label',
@@ -9639,6 +9661,88 @@ function IdChip(props) {
   )
 }
 
+/**
+ * One data source drawn as a card. Both the Data sources page and the SQL
+ * picker use this shape: a checkbox, the engine badge, the name, the target
+ * and the identifier chip. The surrounding page owns every interaction and
+ * passes in the optional drag handle, name editor, status area and actions,
+ * so the picker can reuse the full card while leaving out what it does not
+ * need.
+ */
+function SourceRow(props) {
+  const {
+    t,
+    source,
+    checked = false,
+    disabled = false,
+    onToggle,
+    stateClass = '',
+    rowProps = {},
+    grip = null,
+    titleNode = null,
+    afterMeta = null,
+    actions = null,
+    footer = null,
+    copied = false,
+    onCopy,
+  } = props
+  const badge = kindBadge(source.kind)
+  const title = source.name || source.id
+  return h(
+    'li',
+    {
+      ...rowProps,
+      className: 'dbmcp-item' + (checked ? ' is-selected' : '') + stateClass,
+    },
+    h(
+      'div',
+      { className: 'dbmcp-item-row' },
+      grip,
+      h(
+        'label',
+        { className: 'dbmcp-item-pick', title: source.name || source.id },
+        h('input', {
+          type: 'checkbox',
+          checked,
+          disabled,
+          'aria-label': title,
+          onChange: () => {
+            if (typeof onToggle === 'function') onToggle(source.id)
+          },
+        }),
+      ),
+      h(
+        'span',
+        {
+          className: 'dbmcp-kind-badge',
+          style: {
+            color: badge.color,
+            background: `color-mix(in srgb, ${badge.color} 12%, transparent)`,
+            borderColor: `color-mix(in srgb, ${badge.color} 26%, transparent)`,
+          },
+          title: source.kind,
+        },
+        badge.label,
+      ),
+      h(
+        'div',
+        { className: 'dbmcp-item-main' },
+        titleNode ||
+          h('div', { className: 'dbmcp-item-name' }, h('span', null, title)),
+        h(
+          'div',
+          { className: 'dbmcp-item-meta' },
+          source.target ? h('span', { className: 'dbmcp-item-target' }, source.target) : null,
+          h(IdChip, { t, id: source.id, copied, onCopy }),
+        ),
+        afterMeta,
+      ),
+      actions,
+    ),
+    footer,
+  )
+}
+
 /** Clipboard write that still works when the async API is blocked by the host shell. */
 async function copyText(text) {
   if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
@@ -9710,7 +9814,7 @@ const sourceMatches = (source, needle) => {
 const pickMatches = (source, needle) => {
   const text = String(needle || '').trim().toLowerCase()
   if (!text) return true
-  const hay = [source.name, source.id, source.kind, source.group].filter(Boolean).join(' ').toLowerCase()
+  const hay = [source.name, source.id, source.kind, source.group, source.target].filter(Boolean).join(' ').toLowerCase()
   return hay.includes(text)
 }
 
@@ -9725,6 +9829,201 @@ function sectionOrder(groupNames, sources, narrowing) {
   if (loose) names.push('')
   if (!narrowing) return names.indexOf('') === -1 ? [...names, ''] : names
   return names.filter((name) => sources.some((source) => String(source.group || '').trim() === name))
+}
+
+/**
+ * The groups a registry knows, in the order the list draws them. Declared
+ * groups count even while empty; a group only a source names counts as well.
+ */
+function sourceGroupNames(sources, declared) {
+  const seen = new Set()
+  for (const name of Array.isArray(declared) ? declared : []) {
+    const key = String(name || '').trim()
+    if (key) seen.add(key)
+  }
+  for (const source of Array.isArray(sources) ? sources : []) {
+    const key = String(source && source.group || '').trim()
+    if (key) seen.add(key)
+  }
+  return [...seen].sort((a, b) => a.localeCompare(b))
+}
+
+/**
+ * One grouping rule for every source list. The Data sources page and the SQL
+ * picker both read their sections from here, so a group is ordered, nested and
+ * named the same way on both pages. `narrowing` drops groups the visible rows
+ * do not reach, as a search does.
+ */
+function sourceGroupSections(sources, groupNames, narrowing) {
+  const rows = Array.isArray(sources) ? sources : []
+  const names = Array.isArray(groupNames) ? groupNames : []
+  const buckets = new Map()
+  for (const name of names) buckets.set(name, [])
+  for (const source of rows) {
+    const key = String(source && source.group || '').trim()
+    if (!buckets.has(key)) buckets.set(key, [])
+    buckets.get(key).push(source)
+  }
+  return sectionOrder(names, rows, narrowing === true).map((name) => ({
+    name,
+    items: buckets.get(name) || [],
+  }))
+}
+
+/**
+ * One grouped source list for all three pages: the Data sources page, the SQL
+ * picker and the export picker. The caller still owns the rows and selection.
+ * Rename state comes down in `groupTools` so every list edits through the
+ * registry callbacks the page already uses.
+ */
+function SourceGroupList(props) {
+  const t = props.t
+  const sections = Array.isArray(props.sections) ? props.sections : []
+  const collapsed = Array.isArray(props.collapsed) ? props.collapsed : []
+  const checkedIds = Array.isArray(props.checkedIds) ? props.checkedIds : []
+  const dragIds = Array.isArray(props.dragIds) ? props.dragIds : []
+  const groupTools = props.groupTools || null
+  const editingGroup = groupTools ? groupTools.editingGroup : null
+  const pendingGroupDelete = groupTools ? groupTools.pendingGroupDelete : null
+  const canRename = Boolean(groupTools && typeof groupTools.renameGroup === 'function')
+  const canDrop = typeof props.onDropItems === 'function'
+  const [dragOverGroup, setDragOverGroup] = React.useState(null)
+  const renderItem = props.renderItem
+  const listClass = props.listClassName || 'dbmcp-list'
+  const listOf = (items) =>
+    h(
+      'ul',
+      { className: listClass + (dragIds.length > 1 ? ' is-dragging-block' : '') },
+      items.map((item) => renderItem(item)),
+    )
+  const onlyLoose = sections.length === 1 && sections[0].name === '' && sections[0].items.length > 0
+  if (onlyLoose) return listOf(sections[0].items)
+  return h(
+    'div',
+    { className: 'dbmcp-groups' },
+    sections.map((section) => {
+      const name = section.name
+      const items = section.items
+      const allChecked = items.length > 0 && items.every((item) => checkedIds.includes(item.id))
+      const renaming = editingGroup !== null && editingGroup.from === name
+      const folded = collapsed.includes(name)
+      const dropTarget = name
+      return h(
+        'section',
+        {
+          className: 'dbmcp-group' + (dragOverGroup === dropTarget ? ' is-over' : ''),
+          key: name || '__none',
+          onDragOver: canDrop
+            ? (event) => {
+                event.preventDefault()
+                if (dragOverGroup !== dropTarget) setDragOverGroup(dropTarget)
+              }
+            : undefined,
+          onDragLeave: canDrop
+            ? () => setDragOverGroup((prev) => (prev === dropTarget ? null : prev))
+            : undefined,
+          onDrop: canDrop
+            ? (event) => {
+                event.preventDefault()
+                setDragOverGroup(null)
+                let ids = dragIds
+                try {
+                  const packed = event.dataTransfer.getData('application/x-dbmcp-rows')
+                  if (packed) ids = JSON.parse(packed)
+                } catch (error) {
+                  /* fall back to the block remembered on dragstart */
+                }
+                if (typeof props.onDragEnd === 'function') props.onDragEnd()
+                if (Array.isArray(ids) && ids.length > 0) void props.onDropItems(ids, name)
+              }
+            : undefined,
+        },
+        h(
+          'header',
+          { className: props.headerClassName || 'dbmcp-group-head' },
+          h('input', {
+            type: 'checkbox',
+            className: 'dbmcp-group-pick',
+            checked: allChecked,
+            disabled: props.groupDisabled === true,
+            onChange: () => props.onToggleGroupItems(items),
+            title: t('group.selectAll'),
+            'aria-label': t('group.selectAll'),
+          }),
+          h('button', {
+            type: 'button',
+            className: 'dbmcp-fold' + (folded ? '' : ' is-open'),
+            'aria-expanded': !folded,
+            'aria-label': name || t('group.unassigned'),
+            title: folded ? t('group.expand') : t('group.collapse'),
+            onClick: () => props.onToggleGroup(name),
+          }),
+          renaming
+            ? h(
+                'form',
+                {
+                  className: 'dbmcp-group-edit',
+                  onSubmit: (event) => {
+                    event.preventDefault()
+                    void groupTools.renameGroup()
+                  },
+                },
+                h(TextInput, {
+                  value: editingGroup.name,
+                  onChange: (value) => groupTools.setEditingGroup({ from: name, name: value }),
+                  autoFocus: true,
+                  onKeyDown: (event) => {
+                    if (event.key === 'Escape') groupTools.setEditingGroup(null)
+                  },
+                }),
+                h('button', { type: 'submit', className: 'dbmcp-btn is-small is-primary' }, t('group.save')),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dbmcp-btn is-small',
+                    onClick: () => groupTools.setEditingGroup(null),
+                  },
+                  t('group.cancel'),
+                ),
+              )
+            : h(
+                'span',
+                {
+                  className: 'dbmcp-group-name' + (name && canRename ? ' is-renamable' : ''),
+                  title: name && canRename ? t('group.renameHint') : undefined,
+                  onDoubleClick: () => {
+                    if (name && canRename) groupTools.setEditingGroup({ from: name, name })
+                  },
+                },
+                name || t('group.unassigned'),
+              ),
+          h('span', { className: 'dbmcp-hint' }, t('group.count').replace('{n}', String(items.length))),
+          props.allowDelete === true && canRename && name !== '' && !renaming
+            ? h(
+                'span',
+                { className: 'dbmcp-group-actions' },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dbmcp-btn is-small is-plain is-danger',
+                    onClick: () => void groupTools.removeGroup(name),
+                    onBlur: () => groupTools.setPendingGroupDelete((prev) => (prev === name ? null : prev)),
+                  },
+                  pendingGroupDelete === name ? t('group.deleteConfirm') : t('group.delete'),
+                ),
+              )
+            : null,
+        ),
+        folded || items.length === 0
+          ? folded
+            ? null
+            : h('div', { className: 'dbmcp-hint dbmcp-group-empty' }, t('group.empty'))
+          : listOf(items),
+      )
+    }),
+  )
 }
 
 /**
@@ -9909,6 +10208,91 @@ function groupTables(tables) {
       return found.slice(0, Math.max(0, limit))
     }
 
+    function normalizeImportFolderPath(value) {
+      if (typeof value !== 'string') return ''
+      return value
+        .trim()
+        .split('/')
+        .filter((part) => part.trim().length > 0)
+        .join('/')
+    }
+
+    /**
+     * One DBeaver workspace file as a tree. DBeaver's folders and connections
+     * are stored as two ordered maps, with a connection naming its folder by
+     * path. The scan has already expanded missing ancestors and legacy parent
+     * links; the tree here keeps that order, puts child folders before the
+     * direct connections, and drops folders that do not match an active filter.
+     * Connections DBeaver saved at the root stay loose, so a workspace with no
+     * folders still renders as the plain list it always was.
+     */
+    function dbeaverImportTree(source, needle) {
+      const folders = []
+      const byPath = new Map()
+      const connections = ((source && source.connections) || []).filter(
+        (item) => item && connectionMatches(item, needle),
+      )
+      const ensure = (rawPath) => {
+        const path = normalizeImportFolderPath(rawPath)
+        if (!path) return ''
+        const parts = path.split('/')
+        let parent = null
+        for (let index = 0; index < parts.length; index += 1) {
+          const current = parts.slice(0, index + 1).join('/')
+          let node = byPath.get(current)
+          if (!node) {
+            node = { path: current, name: parts[index], parent, folders: [], items: [] }
+            byPath.set(current, node)
+            folders.push(node)
+          }
+          parent = current
+        }
+        return path
+      }
+      for (const entry of Array.isArray(source && source.folders) ? source.folders : []) {
+        if (!entry || typeof entry !== 'object') continue
+        const path = ensure(entry.path)
+        if (path && typeof entry.name === 'string' && entry.name) byPath.get(path).name = entry.name
+      }
+      for (const item of connections) ensure(item.folder)
+      const roots = []
+      for (const node of folders) {
+        if (node.parent && byPath.has(node.parent)) byPath.get(node.parent).folders.push(node)
+        else roots.push(node)
+      }
+      const loose = []
+      for (const item of connections) {
+        const path = normalizeImportFolderPath(item.folder)
+        if (path && byPath.has(path)) byPath.get(path).items.push(item)
+        else loose.push(item)
+      }
+      const finish = (node) => {
+        node.folders = node.folders.map(finish).filter(Boolean)
+        node.allItems = node.items.concat(...node.folders.map((child) => child.allItems))
+        if (needle && node.allItems.length === 0) return null
+        return node
+      }
+      return { connections, folders: roots.map(finish).filter(Boolean), loose }
+    }
+
+    function importPickState(ids, selectedIds) {
+      const candidates = Array.isArray(ids) ? ids : []
+      if (candidates.length === 0) return 'empty'
+      const chosen = Array.isArray(selectedIds) ? selectedIds : []
+      const picked = candidates.filter((id) => chosen.includes(id)).length
+      if (picked === 0) return 'none'
+      return picked === candidates.length ? 'all' : 'some'
+    }
+
+    function nextImportSelection(selectedIds, ids) {
+      const chosen = Array.isArray(selectedIds) ? selectedIds : []
+      const candidates = Array.isArray(ids) ? ids : []
+      if (candidates.length === 0) return chosen
+      return candidates.every((id) => chosen.includes(id))
+        ? chosen.filter((id) => !candidates.includes(id))
+        : Array.from(new Set([...chosen, ...candidates]))
+    }
+
     function ImportView(props) {
       const t = props.t
       const [state, setState] = React.useState({ status: 'loading', data: null, error: null })
@@ -9916,6 +10300,7 @@ function groupTables(tables) {
       const [busy, setBusy] = React.useState(false)
       const [filter, setFilter] = React.useState('')
       const [copiedReason, setCopiedReason] = React.useState(null)
+      const [collapsed, setCollapsed] = React.useState([])
 
       React.useEffect(() => {
         let alive = true
@@ -9964,7 +10349,10 @@ function groupTables(tables) {
 
       const needle = filter.trim().toLowerCase()
       const files = (all || [])
-        .map((source) => ({ ...source, connections: (source.connections || []).filter((item) => connectionMatches(item, needle)) }))
+        .map((source) => {
+          const tree = dbeaverImportTree(source, needle)
+          return { ...source, tree, connections: tree.connections }
+        })
         .filter((source) => source.connections.length > 0)
       const totalConnections = (all || []).reduce((sum, source) => sum + (source.connections || []).length, 0)
       const visibleConnections = files.reduce((sum, source) => sum + source.connections.length, 0)
@@ -9981,11 +10369,11 @@ function groupTables(tables) {
           ),
         [],
       )
-      const allPicked = pickable.length > 0 && pickable.every((id) => selected.includes(id))
-      const toggleAll = () =>
-        setSelected((prev) =>
-          allPicked ? prev.filter((id) => !pickable.includes(id)) : Array.from(new Set([...prev, ...pickable])),
-        )
+      const allPickState = importPickState(pickable, selected)
+      const togglePick = (ids) => setSelected((prev) => nextImportSelection(prev, ids))
+      const toggleAll = () => togglePick(pickable)
+      const toggleFolder = (path) =>
+        setCollapsed((prev) => (prev.includes(path) ? prev.filter((item) => item !== path) : [...prev, path]))
 
       if (state.status === 'loading') return h('div', { className: 'dbmcp-empty' }, t('loading'))
       if (state.status === 'error') {
@@ -10010,12 +10398,7 @@ function groupTables(tables) {
           h(
             'label',
             { className: 'dbmcp-check dbmcp-scan-all' + (pickable.length === 0 ? ' is-off' : '') },
-            h('input', {
-              type: 'checkbox',
-              checked: allPicked,
-              disabled: pickable.length === 0,
-              onChange: toggleAll,
-            }),
+            h(ImportPick, { state: allPickState, disabled: pickable.length === 0, onChange: toggleAll }),
             h('span', null, pickable.length > 0 ? fmt(t('import.selectAllVisible'), { n: pickable.length }) : t('import.selectAll')),
           ),
           h(
@@ -10051,80 +10434,198 @@ function groupTables(tables) {
                 h(Card, { title: t('import.file'), aside: source.credentialsFound ? t('import.credentialsFound') : t('import.credentialsMissing') },
                   h('div', { className: 'dbmcp-scan-file' }, source.file),
                   h(
-                    'ul',
-                    { className: 'dbmcp-list', style: { marginTop: '10px' } },
-                    source.connections.map((item) => {
-                      const duplicate = item.alreadyImported === true
-                      const taken = duplicate || existing.includes(item.id)
-                      /* "Unmappable" is its own case: the row has no target and
-                         nothing to import, only the reason the Host refused it. */
-                      const unmappable = !item.importable && !duplicate && Boolean(item.reason)
-                      return h(
-                        'li',
-                        { className: 'dbmcp-item' + (duplicate ? ' is-taken' : ''), key: item.id },
-                        h(
-                          'div',
-                          { className: 'dbmcp-item-main' },
-                          h(
-                            'div',
-                            { className: 'dbmcp-item-name' },
-                            item.importable
-                              ? h('input', {
-                                  type: 'checkbox',
-                                  checked: selected.includes(item.id),
-                                  disabled: taken,
-                                  title: duplicate ? t('import.already') : undefined,
-                                  onChange: () => toggle(item.id),
-                                })
-                              : null,
-                            h('span', null, item.name || item.id),
-                            item.kind ? h('span', { className: 'dbmcp-pill' }, item.kind) : null,
-                            duplicate ? h('span', { className: 'dbmcp-pill' }, t('import.already')) : null,
+                    'div',
+                    { className: 'dbmcp-scan-tree' },
+                    source.tree.folders.map((node) =>
+                      h(ImportFolderNode, {
+                        key: node.path,
+                        t,
+                        node,
+                        selected,
+                        existing,
+                        pickableIds: pickable,
+                        collapsed,
+                        onTogglePick: togglePick,
+                        onToggleCollapse: toggleFolder,
+                        copiedReason,
+                        toggle,
+                        copyReason,
+                      }),
+                    ),
+                    source.tree.loose.length > 0
+                      ? h(
+                          'ul',
+                          { className: 'dbmcp-list dbmcp-scan-list' },
+                          source.tree.loose.map((item) =>
+                            h(ImportRow, {
+                              key: item.id,
+                              t,
+                              item,
+                              selected,
+                              existing,
+                              copiedReason,
+                              toggle,
+                              copyReason,
+                            }),
                           ),
-                          h(
-                            'div',
-                            { className: 'dbmcp-item-target' + (unmappable ? ' dbmcp-item-reason' : '') },
-                            duplicate
-                              ? t('import.alreadyAs').replace('{name}', item.duplicateName || item.duplicateId || '')
-                              : unmappable
-                                ? h('span', { className: 'dbmcp-item-reason-text' }, item.reason)
-                                : [item.target, item.user].filter(Boolean).join(' · '),
-                            /* A row that could not be mapped exists only because
-                               of its reason, and that reason is the input to a bug
-                               report or a config fix — retyping an "incomplete
-                               host/database in the DBeaver entry (host=…, url=…)"
-                               by hand is exactly what this button is for. It sits
-                               beside the text, not under it, so a long JDBC URL
-                               does not push it out of sight. */
-                            unmappable
-                              ? h(
-                                  'button',
-                                  {
-                                    type: 'button',
-                                    className: 'dbmcp-btn is-small is-plain',
-                                    title: t('import.copyReasonHint'),
-                                    onClick: (event) => {
-                                      event.stopPropagation()
-                                      void copyReason(item.id, item.reason)
-                                    },
-                                  },
-                                  copiedReason === item.id ? t('import.copied') : t('import.copyReason'),
-                                )
-                              : null,
-                          ),
-                          duplicate
-                            ? null
-                            : h(
-                                'div',
-                                { className: 'dbmcp-item-target' },
-                                item.importable ? (item.hasPassword ? t('sources.hasPassword') : t('sources.noPassword')) : '',
-                              ),
-                        ),
-                      )
-                    }),
+                        )
+                      : null,
                   ),
                 ),
               ),
+            ),
+      )
+    }
+
+    /** Checkbox with a third, visual-only state: `some` paints the dash and
+       exposes aria-checked="mixed"; a click is always the caller's decision. */
+    function ImportPick(props) {
+      const ref = React.useRef(null)
+      React.useEffect(() => {
+        if (ref.current) ref.current.indeterminate = props.state === 'some'
+      }, [props.state])
+      return h('input', {
+        ref,
+        type: 'checkbox',
+        className: props.className,
+        checked: props.state === 'all',
+        disabled: props.disabled === true,
+        title: props.title,
+        'aria-label': props.label,
+        'aria-checked': props.state === 'some' ? 'mixed' : props.state === 'all' ? 'true' : 'false',
+        onChange: props.onChange,
+      })
+    }
+
+    function ImportRow(props) {
+      const { t, item, selected, existing, copiedReason, toggle, copyReason } = props
+      const duplicate = item.alreadyImported === true
+      const taken = duplicate || existing.includes(item.id)
+      /* "Unmappable" is its own case: the row has no target and nothing to
+         import, only the reason the Host refused it. */
+      const unmappable = !item.importable && !duplicate && Boolean(item.reason)
+      return h(
+        'li',
+        { className: 'dbmcp-item' + (duplicate ? ' is-taken' : ''), key: item.id },
+        h(
+          'div',
+          { className: 'dbmcp-item-main' },
+          h(
+            'div',
+            { className: 'dbmcp-item-name' },
+            item.importable
+              ? h('input', {
+                  type: 'checkbox',
+                  checked: selected.includes(item.id),
+                  disabled: taken,
+                  title: duplicate ? t('import.already') : undefined,
+                  'aria-label': item.name || item.id,
+                  onChange: () => toggle(item.id),
+                })
+              : null,
+            h('span', null, item.name || item.id),
+            item.kind ? h('span', { className: 'dbmcp-pill' }, item.kind) : null,
+            duplicate ? h('span', { className: 'dbmcp-pill' }, t('import.already')) : null,
+          ),
+          h(
+            'div',
+            { className: 'dbmcp-item-target' + (unmappable ? ' dbmcp-item-reason' : '') },
+            duplicate
+              ? t('import.alreadyAs').replace('{name}', item.duplicateName || item.duplicateId || '')
+              : unmappable
+                ? h('span', { className: 'dbmcp-item-reason-text' }, item.reason)
+                : [item.target, item.user].filter(Boolean).join(' · '),
+            /* A row that could not be mapped exists only because of its reason,
+               and that reason is the input to a bug report or a config fix —
+               retyping an "incomplete host/database in the DBeaver entry
+               (host=…, url=…)" by hand is exactly what this button is for. It
+               sits beside the text, not under it, so a long JDBC URL does not
+               push it out of sight. */
+            unmappable
+              ? h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dbmcp-btn is-small is-plain',
+                    title: t('import.copyReasonHint'),
+                    onClick: (event) => {
+                      event.stopPropagation()
+                      void copyReason(item.id, item.reason)
+                    },
+                  },
+                  copiedReason === item.id ? t('import.copied') : t('import.copyReason'),
+                )
+              : null,
+          ),
+          duplicate
+            ? null
+            : h(
+                'div',
+                { className: 'dbmcp-item-target' },
+                item.importable ? (item.hasPassword ? t('sources.hasPassword') : t('sources.noPassword')) : '',
+              ),
+        ),
+      )
+    }
+
+    /** A folder DBeaver knows about. The pick list is computed from the rows
+       currently eligible inside this folder and its descendants, so "some"
+       never counts a row that is hidden by the filter or already imported. */
+    function ImportFolderNode(props) {
+      const { t, node } = props
+      const pickable = node.allItems.filter((item) => props.pickableIds.includes(item.id)).map((item) => item.id)
+      const state = importPickState(pickable, props.selected)
+      const folded = props.collapsed.includes(node.path)
+      const name = node.name || node.path
+      return h(
+        'section',
+        { className: 'dbmcp-scan-folder', 'data-path': node.path },
+        h(
+          'header',
+          { className: 'dbmcp-group-head dbmcp-import-folder-head' },
+          h(ImportPick, {
+            className: 'dbmcp-group-pick',
+            state,
+            disabled: pickable.length === 0,
+            title: pickable.length === 0 ? t('import.groupNone') : t('import.groupPick'),
+            label: `${t('import.groupPick')}: ${node.path}`,
+            onChange: () => props.onTogglePick(pickable),
+          }),
+          h('button', {
+            type: 'button',
+            className: 'dbmcp-fold' + (folded ? '' : ' is-open'),
+            'aria-expanded': !folded,
+            'aria-label': name,
+            title: folded ? t('group.expand') : t('group.collapse'),
+            onClick: () => props.onToggleCollapse(node.path),
+          }),
+          h('span', { className: 'dbmcp-group-name' }, name),
+          h('span', { className: 'dbmcp-hint' }, t('group.count').replace('{n}', String(node.allItems.length))),
+        ),
+        folded
+          ? null
+          : h(
+              'div',
+              { className: 'dbmcp-scan-folder-body' },
+              node.folders.map((child) => h(ImportFolderNode, { ...props, key: child.path, node: child })),
+              node.items.length > 0
+                ? h(
+                    'ul',
+                    { className: 'dbmcp-list dbmcp-scan-list' },
+                    node.items.map((item) =>
+                      h(ImportRow, {
+                        key: item.id,
+                        t,
+                        item,
+                        selected: props.selected,
+                        existing: props.existing,
+                        copiedReason: props.copiedReason,
+                        toggle: props.toggle,
+                        copyReason: props.copyReason,
+                      }),
+                    ),
+                  )
+                : null,
             ),
       )
     }
@@ -10772,7 +11273,6 @@ function groupTables(tables) {
       const [editingGroup, setEditingGroup] = React.useState(null)
       const [pendingGroupDelete, setPendingGroupDelete] = React.useState(null)
       const [dragIds, setDragIds] = React.useState([])
-      const [dragOverGroup, setDragOverGroup] = React.useState(null)
       const [dropMark, setDropMark] = React.useState(null)
       const [renamingSource, setRenamingSource] = React.useState(null)
       /* The typed boxes come back filled: the search text, the filter chip, the
@@ -10790,13 +11290,18 @@ function groupTables(tables) {
       const [copiedEndpoint, setCopiedEndpoint] = React.useState(false)
       const [copiedChip, setCopiedChip] = React.useState(null)
       const [collapsed, setCollapsed] = React.useState(() =>
-        Array.isArray(savedPanel.collapsed) ? savedPanel.collapsed : [],
+        Array.isArray(savedPanel.collapsed) ? savedPanel.collapsed.map((name) => String(name)) : [],
       )
 
-      const toggleFolded = (name) => {
-        const next = collapsed.includes(name) ? collapsed.filter((item) => item !== name) : collapsed.concat(name)
+      const rememberCollapsed = (next) => {
         setCollapsed(next)
         writePanel({ collapsed: next })
+      }
+
+      const toggleFolded = (name) => {
+        const key = String(name)
+        const next = collapsed.includes(key) ? collapsed.filter((item) => item !== key) : collapsed.concat([key])
+        rememberCollapsed(next)
       }
 
       /** Switching a tab only swaps the card below; the chrome never moves. */
@@ -11114,10 +11619,6 @@ function groupTables(tables) {
          left behind after a reload is a list that claims the registry is
          smaller than it is, and the tick buttons would act on that claim. */
       const [sqlSourceQuery, setSqlSourceQuery] = React.useState('')
-      /* Whether the source list is folded to the ticked rows. A reading of the
-         list, not a preference to survive a reload: the list is what the next
-         run touches, and that is decided by the ticks, not by this. */
-      const [sqlPicksFolded, setSqlPicksFolded] = React.useState(false)
       /* Which source cards are folded shut. Like the sort, this describes the
          answer on screen; the next run replaces the cards, so it starts empty. */
       const [sqlFoldedCards, setSqlFoldedCards] = React.useState([])
@@ -13632,19 +14133,7 @@ function groupTables(tables) {
       }
 
       /** Declared groups plus any group that a source already carries. */
-      const groupNames = (() => {
-        const seen = new Set()
-        const declared = data && Array.isArray(data.groups) ? data.groups : []
-        for (const name of declared) {
-          const key = String(name || '').trim()
-          if (key) seen.add(key)
-        }
-        for (const source of sources) {
-          const key = String(source.group || '').trim()
-          if (key) seen.add(key)
-        }
-        return [...seen].sort((a, b) => a.localeCompare(b))
-      })()
+      const groupNames = sourceGroupNames(sources, data && data.groups)
 
       const reportError = (error) => {
         setNotice({ message: String((error && error.message) || error), isError: true })
@@ -13719,6 +14208,16 @@ function groupTables(tables) {
         }
       }
 
+      /* The same rename and delete state every grouped list edits through. */
+      const sourceGroupTools = {
+        editingGroup,
+        setEditingGroup,
+        renameGroup,
+        removeGroup,
+        pendingGroupDelete,
+        setPendingGroupDelete,
+      }
+
       /**
        * Drop the tick from rows that were just moved as a block. Dragging a row
        * that was not checked leaves the existing selection alone — the user did
@@ -13760,7 +14259,7 @@ function groupTables(tables) {
        * Dropping a block onto a row: adopt that row's group, then sit above or
        * below it. A multi-row drag stays in one piece and keeps its own order.
        */
-      const dropOnRow = async (movedIds, target, after = false) => {
+      const dropOnRow = async (movedIds, target, after = false, keepSelection = false) => {
         const moving = (Array.isArray(movedIds) ? movedIds : [movedIds]).filter((id) => id && id !== target.id)
         if (moving.length === 0) return
         try {
@@ -13775,7 +14274,7 @@ function groupTables(tables) {
           const ids = reorderForDrop(sources.map((item) => item.id), moving, target.id, after)
           await apiPost('/datasources/reorder', { ids })
           setDragIds([])
-          clearMovedSelection(moving)
+          if (!keepSelection) clearMovedSelection(moving)
           load()
         } catch (error) {
           reportError(error)
@@ -13806,32 +14305,222 @@ function groupTables(tables) {
          every source there is. */
       const visibleIds = visibleSources.map((source) => source.id)
       const allVisible = visibleIds.length > 0 && visibleIds.every((id) => selected.includes(id))
+      const narrowing = filter !== 'all' || query.trim() !== ''
+      const listedSections =
+        sources.length === 0 && groupNames.length === 0
+          ? []
+          : sourceGroupSections(visibleSources, groupNames, narrowing)
+      const foldableGroups = listedSections.map((section) => section.name)
+      const allGroupsFolded = foldableGroups.length > 0 && foldableGroups.every((name) => collapsed.includes(name))
+      const foldAllGroups = () => {
+        if (foldableGroups.length === 0 || allGroupsFolded) return
+        const next = collapsed.slice()
+        for (const name of foldableGroups) {
+          if (!next.includes(name)) next.push(name)
+        }
+        rememberCollapsed(next)
+      }
+      const unfoldAllGroups = () => {
+        if (collapsed.length === 0) return
+        rememberCollapsed([])
+      }
 
       const toggleVisible = () => {
         setPendingBulkDelete(false)
         setSelected(allVisible ? [] : visibleIds.slice())
       }
 
-      const renderItem = (source) => {
+      /* One row renderer for both pages. `picking` is the SQL page's selection
+         state (ticked ids, busy, toggle); the Data sources page leaves it null
+         and keeps its own selection. The write/DDL switches and probe status
+         belong to the Data sources page only — the SQL picker reuses the card
+         without them. */
+      const renderItem = (source, picking = null) => {
+        const choosing = Boolean(picking)
         const probeInfo = source.lastProbe
-        const failed = probeFailed(source)
-        const checked = selected.includes(source.id)
+        const failed = !choosing && probeFailed(source)
+        const checked = choosing ? picking.ticked.includes(source.id) : selected.includes(source.id)
         const dragging = dragIds.includes(source.id)
-        const badge = kindBadge(source.kind)
         /* A source whose stored configuration cannot connect says so on its own
            row, whatever the last probe found — a missing database name is not
            something the user should have to rediscover by pressing Test. */
-        const rowErrors = sourceErrors(source)
-        return h(
-          'li',
+        const rowErrors = choosing ? [] : sourceErrors(source)
+        const titleNode =
+          renamingSource && renamingSource.id === source.id
+            ? h(
+                'form',
+                {
+                  className: 'dbmcp-item-rename',
+                  onClick: (event) => event.stopPropagation(),
+                  onSubmit: (event) => {
+                    event.preventDefault()
+                    void renameSource()
+                  },
+                },
+                h(TextInput, {
+                  value: renamingSource.name,
+                  onChange: (value) => setRenamingSource({ id: source.id, name: value }),
+                  autoFocus: true,
+                  onKeyDown: (event) => {
+                    if (event.key === 'Escape') setRenamingSource(null)
+                  },
+                }),
+                h('button', { type: 'submit', className: 'dbmcp-btn is-small is-primary' }, t('group.save')),
+                h(
+                  'button',
+                  { type: 'button', className: 'dbmcp-btn is-small', onClick: () => setRenamingSource(null) },
+                  t('group.cancel'),
+                ),
+              )
+            : h(
+                'div',
+                { className: 'dbmcp-item-name' },
+                h(
+                  'span',
+                  {
+                    className: 'is-renamable',
+                    title: t('group.renameHint'),
+                    onDoubleClick: (event) => {
+                      event.stopPropagation()
+                      setRenamingSource({ id: source.id, name: source.name || source.id })
+                    },
+                  },
+                  source.name || source.id,
+                ),
+                /* The engine already shows as the kind badge to the left of
+                   the row, so the name line no longer repeats it. */
+                choosing
+                  ? null
+                  : h(Switch, {
+                      checked: source.readOnly === false,
+                      label: source.readOnly === false ? t('sources.readwrite') : t('sources.readonly'),
+                      title: source.readOnly === false ? t('action.lockSource') : t('action.unlockSource'),
+                      disabled: busy,
+                      onChange: () => {
+                        void toggleReadOnly(source)
+                      },
+                    }),
+                // DDL is its own switch, right beside the writable one. It
+                // only means anything while the source is writable, so hide
+                // it entirely until the writable switch is turned on.
+                !choosing && source.readOnly === false
+                  ? h(Switch, {
+                      checked: source.allowDdl === true,
+                      label: t('sources.ddl'),
+                      title: source.allowDdl === true ? t('sources.ddlHint') : t('sources.ddlBlockedHint'),
+                      disabled: busy,
+                      onChange: () => {
+                        void askDdl(source)
+                      },
+                    })
+                  : null,
+                source.secretBroken === true
+                  ? h('span', { className: 'dbmcp-note is-broken' }, t('sources.secretBroken'))
+                  : null,
+              )
+        const grip = h(
+          'span',
           {
-            className:
-              'dbmcp-item' +
-              (checked ? ' is-selected' : '') +
-              (dragging ? ' is-dragging' : '') +
-              (dropMark && dropMark.id === source.id ? (dropMark.after ? ' is-drop-after' : ' is-drop-before') : '') +
-              (failed ? ' is-failed' : ''),
-            key: source.id,
+            className: 'dbmcp-grip',
+            title: t('group.dragHint'),
+            draggable: true,
+            onDragStart: (event) => {
+              /* Grabbing a checked row drags the whole checked block, so the
+                 selection is the drag: one row, or all of them. */
+              const batch = checked ? (choosing ? picking.ticked.slice() : selected.slice()) : [source.id]
+              setDragIds(batch)
+              try {
+                event.dataTransfer.setData('text/plain', source.id)
+                event.dataTransfer.setData('application/x-dbmcp-rows', JSON.stringify(batch))
+                event.dataTransfer.effectAllowed = 'move'
+                const row = event.currentTarget.closest('.dbmcp-item')
+                if (row) event.dataTransfer.setDragImage(row, 16, 16)
+              } catch (error) {
+                /* some shells hand out a read-only dataTransfer; dragIds still carries the block */
+              }
+            },
+            onDragEnd: () => setDragIds([]),
+          },
+          h('span', { className: 'dbmcp-grip-dots', 'aria-hidden': 'true' }),
+        )
+        const afterMeta = choosing || failed
+          ? null
+          : rowErrors.length > 0
+            ? h(
+                'div',
+                { className: 'dbmcp-probe is-error' },
+                '⚠ ' + rowErrors.map((problem) => problemText(t, problem)).join(' · '),
+              )
+            : h(
+                'div',
+                { className: 'dbmcp-probe ' + (probeInfo ? (probeInfo.ok ? 'is-ok' : 'is-error') : '') },
+                probeInfo ? '● ' + probeInfo.message : t('sources.neverProbed'),
+              )
+        const actions = h(
+          'div',
+          { className: 'dbmcp-item-actions', onClick: (event) => event.stopPropagation() },
+          h(
+            'button',
+            { type: 'button', className: 'dbmcp-btn is-small is-plain', disabled: probing === source.id, onClick: () => probe(source) },
+            probing === source.id ? t('action.testing') : t('action.test'),
+          ),
+          h('button', { type: 'button', className: 'dbmcp-btn is-small is-plain', onClick: () => setView({ mode: 'schema', source }) }, t('action.schema')),
+          h('button', { type: 'button', className: 'dbmcp-btn is-small is-plain', onClick: () => setView({ mode: 'edit', source }) }, t('action.edit')),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'dbmcp-btn is-small is-plain is-danger',
+              onClick: () => remove(source),
+              onBlur: () => setPendingDelete((prev) => (prev === source.id ? null : prev)),
+            },
+            pendingDelete === source.id ? t('action.deleteConfirm') : t('action.delete'),
+          ),
+        )
+        const footer = failed
+          ? h(
+              'div',
+              { className: 'dbmcp-item-failure' },
+              h('span', { className: 'dbmcp-fail-tri', 'aria-hidden': 'true' }, '⚠'),
+              h(
+                'span',
+                { className: 'dbmcp-fail-text' },
+                fmt(t('sources.failedLine'), {
+                  message: probeInfo
+                    ? failureText(t, { code: probeInfo.code, message: probeInfo.message }, t('state.failed'))
+                    : t('state.failed'),
+                }),
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'dbmcp-btn is-small is-plain',
+                  title: t('action.copyErrorHint'),
+                  onClick: (event) => {
+                    event.stopPropagation()
+                    void copyProbe(source)
+                  },
+                },
+                copiedId === source.id ? t('action.copied') : t('action.copyError'),
+              ),
+            )
+          : null
+        return h(SourceRow, {
+          key: source.id,
+          t,
+          source,
+          checked,
+          disabled: choosing ? picking.busy === true : false,
+          onToggle: (id) => {
+            if (choosing) picking.onToggle(id)
+            else toggleSelected(id)
+          },
+          stateClass:
+            (dragging ? ' is-dragging' : '') +
+            (dropMark && dropMark.id === source.id ? (dropMark.after ? ' is-drop-after' : ' is-drop-before') : '') +
+            (failed ? ' is-failed' : ''),
+          rowProps: {
             onDragOver: (event) => {
               if (dragIds.length === 0 || dragging) return
               event.preventDefault()
@@ -13850,312 +14539,17 @@ function groupTables(tables) {
               const after = Boolean(dropMark && dropMark.id === source.id && dropMark.after)
               setDropMark(null)
               if (dragIds.length === 0 || dragging) return
-              void dropOnRow(dragIds, source, after)
+              void dropOnRow(dragIds, source, after, choosing)
             },
           },
-          h(
-            'div',
-            { className: 'dbmcp-item-row' },
-            h(
-              'span',
-              {
-                className: 'dbmcp-grip',
-                title: t('group.dragHint'),
-                draggable: true,
-                onDragStart: (event) => {
-                  /* Grabbing a checked row drags the whole checked block, so the
-                     selection is the drag: one row, or all of them. */
-                  const batch = checked ? selected.slice() : [source.id]
-                  setDragIds(batch)
-                  try {
-                    event.dataTransfer.setData('text/plain', source.id)
-                    event.dataTransfer.setData('application/x-dbmcp-rows', JSON.stringify(batch))
-                    event.dataTransfer.effectAllowed = 'move'
-                    const row = event.currentTarget.closest('.dbmcp-item')
-                    if (row) event.dataTransfer.setDragImage(row, 16, 16)
-                  } catch (error) {
-                    /* some shells hand out a read-only dataTransfer; dragIds still carries the block */
-                  }
-                },
-                onDragEnd: () => setDragIds([]),
-              },
-              h('span', { className: 'dbmcp-grip-dots', 'aria-hidden': 'true' }),
-            ),
-            h(
-              'label',
-              { className: 'dbmcp-item-pick', title: source.name || source.id },
-              h('input', {
-                type: 'checkbox',
-                checked,
-                onChange: () => toggleSelected(source.id),
-                'aria-label': source.name || source.id,
-              }),
-            ),
-            h(
-              'span',
-              {
-                className: 'dbmcp-kind-badge',
-                style: {
-                  color: badge.color,
-                  background: `color-mix(in srgb, ${badge.color} 12%, transparent)`,
-                  borderColor: `color-mix(in srgb, ${badge.color} 26%, transparent)`,
-                },
-                title: source.kind,
-              },
-              badge.label,
-            ),
-            h(
-              'div',
-              { className: 'dbmcp-item-main' },
-              renamingSource && renamingSource.id === source.id
-                ? h(
-                    'form',
-                    {
-                      className: 'dbmcp-item-rename',
-                      onClick: (event) => event.stopPropagation(),
-                      onSubmit: (event) => {
-                        event.preventDefault()
-                        void renameSource()
-                      },
-                    },
-                    h(TextInput, {
-                      value: renamingSource.name,
-                      onChange: (value) => setRenamingSource({ id: source.id, name: value }),
-                      autoFocus: true,
-                      onKeyDown: (event) => {
-                        if (event.key === 'Escape') setRenamingSource(null)
-                      },
-                    }),
-                    h('button', { type: 'submit', className: 'dbmcp-btn is-small is-primary' }, t('group.save')),
-                    h(
-                      'button',
-                      { type: 'button', className: 'dbmcp-btn is-small', onClick: () => setRenamingSource(null) },
-                      t('group.cancel'),
-                    ),
-                  )
-                : h(
-                    'div',
-                    { className: 'dbmcp-item-name' },
-                    h(
-                      'span',
-                      {
-                        className: 'is-renamable',
-                        title: t('group.renameHint'),
-                        onDoubleClick: (event) => {
-                          event.stopPropagation()
-                          setRenamingSource({ id: source.id, name: source.name || source.id })
-                        },
-                      },
-                      source.name || source.id,
-                    ),
-                    /* The engine already shows as the kind badge to the left of
-                       the row, so the name line no longer repeats it. */
-                    h(Switch, {
-                      checked: source.readOnly === false,
-                      label: source.readOnly === false ? t('sources.readwrite') : t('sources.readonly'),
-                      title: source.readOnly === false ? t('action.lockSource') : t('action.unlockSource'),
-                      disabled: busy,
-                      onChange: () => {
-                        void toggleReadOnly(source)
-                      },
-                    }),
-                    // DDL is its own switch, right beside the writable one. It
-                    // only means anything while the source is writable, so hide
-                    // it entirely until the writable switch is turned on.
-                    source.readOnly === false
-                      ? h(Switch, {
-                          checked: source.allowDdl === true,
-                          label: t('sources.ddl'),
-                          title: source.allowDdl === true ? t('sources.ddlHint') : t('sources.ddlBlockedHint'),
-                          disabled: busy,
-                          onChange: () => {
-                            void askDdl(source)
-                          },
-                        })
-                      : null,
-                    source.secretBroken === true
-                      ? h('span', { className: 'dbmcp-note is-broken' }, t('sources.secretBroken'))
-                      : null,
-                  ),
-              h(
-                'div',
-                { className: 'dbmcp-item-meta' },
-                source.target ? h('span', { className: 'dbmcp-item-target' }, source.target) : null,
-                h(IdChip, { t, id: source.id, copied: copiedChip === source.id, onCopy: copyId }),
-              ),
-              failed
-                ? null
-                : rowErrors.length > 0
-                  ? h(
-                      'div',
-                      { className: 'dbmcp-probe is-error' },
-                      '⚠ ' + rowErrors.map((problem) => problemText(t, problem)).join(' · '),
-                    )
-                  : h(
-                      'div',
-                      { className: 'dbmcp-probe ' + (probeInfo ? (probeInfo.ok ? 'is-ok' : 'is-error') : '') },
-                      probeInfo ? '● ' + probeInfo.message : t('sources.neverProbed'),
-                    ),
-            ),
-            h(
-              'div',
-              { className: 'dbmcp-item-actions', onClick: (event) => event.stopPropagation() },
-              h(
-                'button',
-                { type: 'button', className: 'dbmcp-btn is-small is-plain', disabled: probing === source.id, onClick: () => probe(source) },
-                probing === source.id ? t('action.testing') : t('action.test'),
-              ),
-              h('button', { type: 'button', className: 'dbmcp-btn is-small is-plain', onClick: () => setView({ mode: 'schema', source }) }, t('action.schema')),
-              h('button', { type: 'button', className: 'dbmcp-btn is-small is-plain', onClick: () => setView({ mode: 'edit', source }) }, t('action.edit')),
-              h(
-                'button',
-                {
-                  type: 'button',
-                  className: 'dbmcp-btn is-small is-plain is-danger',
-                  onClick: () => remove(source),
-                  onBlur: () => setPendingDelete((prev) => (prev === source.id ? null : prev)),
-                },
-                pendingDelete === source.id ? t('action.deleteConfirm') : t('action.delete'),
-              ),
-            ),
-          ),
-          failed
-            ? h(
-                'div',
-                { className: 'dbmcp-item-failure' },
-                h('span', { className: 'dbmcp-fail-tri', 'aria-hidden': 'true' }, '⚠'),
-                h(
-                  'span',
-                  { className: 'dbmcp-fail-text' },
-                  fmt(t('sources.failedLine'), {
-                    message: probeInfo
-                      ? failureText(t, { code: probeInfo.code, message: probeInfo.message }, t('state.failed'))
-                      : t('state.failed'),
-                  }),
-                ),
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    className: 'dbmcp-btn is-small is-plain',
-                    title: t('action.copyErrorHint'),
-                    onClick: (event) => {
-                      event.stopPropagation()
-                      void copyProbe(source)
-                    },
-                  },
-                  copiedId === source.id ? t('action.copied') : t('action.copyError'),
-                ),
-              )
-            : null,
-        )
-      }
-
-      /** One group: a chevron, a select-all box and rename/delete, plus a drop zone. */
-      const renderGroup = (name, items) => {
-        const allChecked = items.length > 0 && items.every((item) => selected.includes(item.id))
-        const renaming = editingGroup !== null && editingGroup.from === name
-        const dropTarget = name
-        const folded = collapsed.includes(name)
-        return h(
-          'section',
-          {
-            className: 'dbmcp-group' + (dragOverGroup === dropTarget ? ' is-over' : ''),
-            key: name || '__none',
-            onDragOver: (event) => {
-              event.preventDefault()
-              if (dragOverGroup !== dropTarget) setDragOverGroup(dropTarget)
-            },
-            onDragLeave: () => setDragOverGroup((prev) => (prev === dropTarget ? null : prev)),
-            onDrop: (event) => {
-              event.preventDefault()
-              setDragOverGroup(null)
-              let ids = dragIds
-              try {
-                const packed = event.dataTransfer.getData('application/x-dbmcp-rows')
-                if (packed) ids = JSON.parse(packed)
-              } catch (error) {
-                /* fall back to the block remembered on dragstart */
-              }
-              setDragIds([])
-              if (Array.isArray(ids) && ids.length > 0) void moveToGroup(ids, name)
-            },
-          },
-          h(
-            'header',
-            { className: 'dbmcp-group-head' },
-            h('input', {
-              type: 'checkbox',
-              className: 'dbmcp-group-pick',
-              checked: allChecked,
-              onChange: () => toggleGroup(items),
-              title: t('group.selectAll'),
-              'aria-label': t('group.selectAll'),
-            }),
-            h('button', {
-              type: 'button',
-              className: 'dbmcp-fold' + (folded ? '' : ' is-open'),
-              'aria-expanded': !folded,
-              'aria-label': name || t('group.unassigned'),
-              title: folded ? t('group.expand') : t('group.collapse'),
-              onClick: () => toggleFolded(name),
-            }),
-            renaming
-              ? h(
-                  'form',
-                  {
-                    className: 'dbmcp-group-edit',
-                    onSubmit: (event) => {
-                      event.preventDefault()
-                      void renameGroup()
-                    },
-                  },
-                  h(TextInput, {
-                    value: editingGroup.name,
-                    onChange: (value) => setEditingGroup({ from: name, name: value }),
-                    autoFocus: true,
-                    onKeyDown: (event) => {
-                      if (event.key === 'Escape') setEditingGroup(null)
-                    },
-                  }),
-                  h('button', { type: 'submit', className: 'dbmcp-btn is-small is-primary' }, t('group.save')),
-                  h('button', { type: 'button', className: 'dbmcp-btn is-small', onClick: () => setEditingGroup(null) }, t('group.cancel')),
-                )
-              : h(
-                  'span',
-                  {
-                    className: 'dbmcp-group-name' + (name ? ' is-renamable' : ''),
-                    title: name ? t('group.renameHint') : undefined,
-                    onDoubleClick: () => {
-                      if (name) setEditingGroup({ from: name, name })
-                    },
-                  },
-                  name || t('group.unassigned'),
-                ),
-            h('span', { className: 'dbmcp-hint' }, t('group.count').replace('{n}', String(items.length))),
-            name === '' || renaming
-              ? null
-              : h(
-                  'span',
-                  { className: 'dbmcp-group-actions' },
-                  h(
-                    'button',
-                    {
-                      type: 'button',
-                      className: 'dbmcp-btn is-small is-plain is-danger',
-                      onClick: () => void removeGroup(name),
-                      onBlur: () => setPendingGroupDelete((prev) => (prev === name ? null : prev)),
-                    },
-                    pendingGroupDelete === name ? t('group.deleteConfirm') : t('group.delete'),
-                  ),
-                ),
-          ),
-          folded || items.length === 0
-            ? folded
-              ? null
-              : h('div', { className: 'dbmcp-hint dbmcp-group-empty' }, t('group.empty'))
-            : h('ul', { className: 'dbmcp-list' + (dragIds.length > 1 ? ' is-dragging-block' : '') }, items.map(renderItem)),
-        )
+          grip,
+          titleNode,
+          afterMeta,
+          actions: choosing ? null : actions,
+          footer,
+          copied: copiedChip === source.id,
+          onCopy: copyId,
+        })
       }
 
       const renderGroupCreate = () =>
@@ -14189,26 +14583,23 @@ function groupTables(tables) {
         if (visibleSources.length === 0) {
           return h('div', { className: 'dbmcp-empty' }, h('strong', null, t('sources.noMatch')))
         }
-        const buckets = new Map()
-        for (const name of groupNames) buckets.set(name, [])
-        for (const source of visibleSources) {
-          const key = String(source.group || '').trim()
-          if (!buckets.has(key)) buckets.set(key, [])
-          buckets.get(key).push(source)
-        }
-        /* An empty group still earns its section: it is the drop target for "put this here". */
-        const narrowing = filter !== 'all' || query.trim() !== ''
-        const order = sectionOrder(groupNames, visibleSources, narrowing)
-        const loose = buckets.get('') || []
-        /* A single unnamed bucket with rows in it needs no heading. */
-        if (order.length === 1 && !order[0] && loose.length > 0) {
-          return h('ul', { className: 'dbmcp-list' + (dragIds.length > 1 ? ' is-dragging-block' : '') }, loose.map(renderItem))
-        }
-        return h(
-          'div',
-          { className: 'dbmcp-groups' },
-          order.map((name) => renderGroup(name, buckets.get(name) || [])),
-        )
+        /* An empty group still earns its section: it is the drop target for
+           "put this here". The shared list also drops the heading when the only
+           section is the unnamed bucket. */
+        return h(SourceGroupList, {
+          t,
+          sections: listedSections,
+          collapsed,
+          onToggleGroup: toggleFolded,
+          checkedIds: selected,
+          onToggleGroupItems: toggleGroup,
+          renderItem: (item) => renderItem(item),
+          dragIds,
+          onDragEnd: () => setDragIds([]),
+          onDropItems: (ids, name) => void moveToGroup(ids, name),
+          groupTools: sourceGroupTools,
+          allowDelete: true,
+        })
       }
 
       const renderBulk = () => {
@@ -14795,6 +15186,20 @@ function groupTables(tables) {
       const dsShownIds = dsShown.map((source) => source.id)
       const dsAllShownTicked = dsShownIds.length > 0 && dsShownIds.every((id) => dsPickValid.includes(id))
       const dsAnyShownTicked = dsShownIds.some((id) => dsPickValid.includes(id))
+      const dsSections = sourceGroupSections(dsShown, sourceGroupNames(dsShown, []), true)
+      const toggleDsPick = (id) =>
+        setDsPicked((prev) =>
+          prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+        )
+      const toggleDsGroup = (items) => {
+        const ids = items.map((item) => item.id)
+        setDsPicked((prev) => {
+          const allTicked = ids.length > 0 && ids.every((id) => prev.includes(id))
+          return allTicked
+            ? prev.filter((id) => !ids.includes(id))
+            : [...prev, ...ids.filter((id) => !prev.includes(id))]
+        })
+      }
       const renderDatasourceShare = () =>
         h(
           Card,
@@ -14872,34 +15277,29 @@ function groupTables(tables) {
                       }),
                     )
                   : null,
-                h(
-                  'ul',
-                  { className: 'dbmcp-list dbmcp-pick-list' },
-                  dsShown.map((source) => {
-                    const checked = dsPickValid.includes(source.id)
-                    return h(
-                      'li',
-                      { key: source.id, className: 'dbmcp-item' + (checked ? ' is-selected' : '') },
-                      h(
-                        'label',
-                        { className: 'dbmcp-item-pick', title: source.target || source.id },
-                        h('input', {
-                          type: 'checkbox',
-                          checked,
-                          disabled: dsBusy,
-                          'aria-label': source.name || source.id,
-                          onChange: () =>
-                            setDsPicked((prev) =>
-                              prev.includes(source.id) ? prev.filter((item) => item !== source.id) : [...prev, source.id],
-                            ),
+                dsShown.length > 0
+                  ? h(SourceGroupList, {
+                      t,
+                      sections: dsSections,
+                      collapsed,
+                      onToggleGroup: toggleFolded,
+                      checkedIds: dsPickValid,
+                      onToggleGroupItems: toggleDsGroup,
+                      groupDisabled: dsBusy,
+                      renderItem: (source) =>
+                        renderItem(source, {
+                          ticked: dsPickValid,
+                          busy: dsBusy,
+                          onToggle: toggleDsPick,
                         }),
-                        h('span', null, source.name || source.id),
-                        source.kind ? h('span', { className: 'dbmcp-pill' }, source.kind) : null,
-                        h('span', { className: 'dbmcp-hint' }, source.target || '—'),
-                      ),
-                    )
-                  }),
-                ),
+                      listClassName: 'dbmcp-list dbmcp-pick-list dbmcp-sql-pick-list',
+                      headerClassName: 'dbmcp-group-head dbmcp-pick-group-head',
+                      groupTools: sourceGroupTools,
+                      dragIds,
+                      onDragEnd: () => setDragIds([]),
+                      onDropItems: (ids, name) => void moveToGroup(ids, name),
+                    })
+                  : null,
                 /* A search that matches nothing must say so; an empty box looks
                    like a registry that lost its sources. */
                 dsShown.length === 0
@@ -18271,6 +18671,12 @@ function groupTables(tables) {
         return h(SqlPanel, {
           t,
           sources,
+          renderSourceRow: (source) =>
+            renderItem(source, {
+              ticked: sqlTicked,
+              busy: sqlBusy,
+              onToggle: (id) => onTicked(sqlTicked.includes(id) ? sqlTicked.filter((item) => item !== id) : sqlTicked.concat([id])),
+            }),
           statement: sqlStatement,
           sqlBoxRef,
           ticked: sqlTicked,
@@ -18299,8 +18705,12 @@ function groupTables(tables) {
           foldedCards: sqlFoldedCards,
           sourceQuery: sqlSourceQuery,
           onSourceQuery: (text) => setSqlSourceQuery(String(text)),
-          pickFolded: sqlPicksFolded,
-          onPickFold: (folded) => setSqlPicksFolded(folded === true),
+          collapsed,
+          onToggleGroup: toggleFolded,
+          groupTools: sourceGroupTools,
+          dragIds,
+          onDragEnd: () => setDragIds([]),
+          onDropItems: (ids, name) => void moveToGroup(ids, name),
           onToggleCard: (id) => {
             const key = String(id)
             setSqlFoldedCards((current) =>
@@ -18441,6 +18851,30 @@ function groupTables(tables) {
                     onWrite: toggleWrite,
                   }),
                   h('span', { className: 'dbmcp-list-spacer' }),
+                  h(
+                    'button',
+                    {
+                      key: 'list-fold-all',
+                      type: 'button',
+                      className: 'dbmcp-btn is-small is-plain',
+                      title: t('list.foldAllHint'),
+                      disabled: foldableGroups.length === 0 || allGroupsFolded,
+                      onClick: foldAllGroups,
+                    },
+                    t('list.foldAll'),
+                  ),
+                  h(
+                    'button',
+                    {
+                      key: 'list-unfold-all',
+                      type: 'button',
+                      className: 'dbmcp-btn is-small is-plain',
+                      title: t('list.unfoldAllHint'),
+                      disabled: collapsed.length === 0,
+                      onClick: unfoldAllGroups,
+                    },
+                    t('list.unfoldAll'),
+                  ),
                   h(
                     'button',
                     {
@@ -19007,6 +19441,12 @@ function groupTables(tables) {
         SourceForm,
         SchemaView,
         ImportView,
+        ImportPick,
+        ImportRow,
+        ImportFolderNode,
+        dbeaverImportTree,
+        importPickState,
+        nextImportSelection,
         /* The pager on its own, so a test can press its buttons instead of
            matching the markup it happens to be written in. */
         AuditPager,
@@ -19044,6 +19484,7 @@ function groupTables(tables) {
         Breadcrumbs,
         MainPanel,
         SqlPanel,
+        SourceRow,
         SqlSuggest,
         /* The ticked list narrowed to the sources that still exist. */
         sqlTargetsFor,
@@ -19110,6 +19551,9 @@ function groupTables(tables) {
         sourceMatches,
         pickMatches,
         sectionOrder,
+        sourceGroupNames,
+        sourceGroupSections,
+        SourceGroupList,
         reorderForDrop,
         paletteOf,
         parseColor,

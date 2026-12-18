@@ -15,7 +15,7 @@ are `GET`; every mutation is `POST` (the same-origin check compares `Origin` wit
 | `GET /datasources` | registry, credentials projected away |
 | `GET /schema?datasource=…&table=…[&schema=…]` | tables, or the columns of one table |
 | `GET /groups` | declared groups plus every group label in use |
-| `GET /dbeaver/scan` | DBeaver connections; never includes passwords |
+| `GET /dbeaver/scan` | DBeaver connections plus each workspace's ordered folders (`path`, `name`, `parent`, optional `description`); each connection carries its `folder` path or `null`; never includes passwords |
 | `GET /mcp/status` | Python server phase, tool list, last error, stderr tail |
 | `GET /http/status` | streamable-HTTP endpoint state: running, host, port, `url` (`http://host:port/dsh-db-mcp`), `sseUrl`, stderr tail |
 | `POST /http/start` · `POST /http/stop` | start (optional `{ port }`) or stop the HTTP endpoint |

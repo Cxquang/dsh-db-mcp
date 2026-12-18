@@ -2035,6 +2035,66 @@ function mapDBeaverConnection(connection) {
   return { ok: true, kind, config, user };
 }
 
+/**
+ * DBeaver stores folder paths with `/` separators. A folder's JSON key is
+ * normally the whole path ("prod/order"), while older files keep only the leaf
+ * name and point at `parent`. Both forms, and the empty segments older exports
+ * can leave around them, resolve to the same path here.
+ */
+function dbeaverFolderPath(value) {
+  if (typeof value !== "string") return "";
+  return value
+    .trim()
+    .split("/")
+    .filter((part) => part.trim().length > 0)
+    .join("/");
+}
+
+/**
+ * The folders declared by a DBeaver workspace, followed by any folder a
+ * connection points at that the file forgot to declare. DBeaver rebuilds
+ * missing ancestors on load, so the scan does the same and keeps parent links
+ * by path. Declaration order is kept: the Navigator shows folders in it.
+ */
+function dbeaverFolders(rawFolders, connections) {
+  const folders = [];
+  const byPath = new Map();
+  const ensure = (rawPath, description) => {
+    const path = dbeaverFolderPath(rawPath);
+    if (!path) return "";
+    const parts = path.split("/");
+    let parent = null;
+    for (let index = 0; index < parts.length; index += 1) {
+      const current = parts.slice(0, index + 1).join("/");
+      let node = byPath.get(current);
+      if (!node) {
+        node = { path: current, name: parts[index], parent };
+        byPath.set(current, node);
+        folders.push(node);
+      }
+      parent = current;
+    }
+    if (description && !byPath.get(path).description) {
+      byPath.get(path).description = description;
+    }
+    return path;
+  };
+  for (const [key, value] of Object.entries(cleanRecord(rawFolders))) {
+    const config = cleanRecord(value);
+    const pathKey = dbeaverFolderPath(key);
+    if (!pathKey) continue;
+    const rawParent = dbeaverFolderPath(config.parent);
+    const legacy = rawParent && pathKey !== rawParent && !pathKey.startsWith(`${rawParent}/`);
+    const path = legacy ? `${rawParent}/${pathKey}` : pathKey;
+    if (legacy) ensure(rawParent);
+    ensure(path, typeof config.description === "string" ? config.description : "");
+  }
+  for (const connection of Object.values(connections)) {
+    if (connection && typeof connection === "object") ensure(connection.folder);
+  }
+  return folders;
+}
+
 async function scanDBeaver(options = {}) {
   // The scanning endpoint must never hand a password to the page, but the
   // import path needs it to seed secrets.json, so it is opt-in here.
@@ -2097,14 +2157,17 @@ async function scanDBeaver(options = {}) {
       credentials = null;
     }
     const connections = cleanRecord(read.value.connections);
+    const folders = dbeaverFolders(read.value.folders, connections);
     const items = [];
     for (const [id, connection] of Object.entries(connections)) {
+      const folder = dbeaverFolderPath(connection && connection.folder) || null;
       const mapped = mapDBeaverConnection(connection);
       if (!mapped.ok) {
         items.push({
           id,
           name: (connection && connection.name) || id,
           provider: (connection && connection.provider) || null,
+          folder,
           importable: false,
           reason: mapped.reason,
         });
@@ -2128,6 +2191,7 @@ async function scanDBeaver(options = {}) {
         user: config.user || "",
         target: describeTarget(mapped.kind, config),
         hasPassword: Boolean(credential && credential.password),
+        folder,
         importable: true,
         alreadyImported: Boolean(duplicate),
         ...(duplicate
@@ -2142,6 +2206,7 @@ async function scanDBeaver(options = {}) {
       file,
       credentialsFile,
       credentialsFound: Boolean(credentials),
+      folders,
       connections: items,
     });
   }
@@ -6864,6 +6929,7 @@ export function createHost(options = {}) {
       parseJdbcUrl,
       parseOracleUrl,
       mapDBeaverConnection,
+      dbeaverFolders,
       sourceIdentity,
       credentialTarget,
       probeCredential,

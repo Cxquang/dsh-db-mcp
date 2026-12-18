@@ -37,12 +37,16 @@ const sqliteFile = join(dbeaverHome, 'sample.db')
   await writeFile(
     join(dbeaverWorkspace, 'data-sources.json'),
     JSON.stringify({
-      folders: {},
+      folders: {
+        team: { description: 'Team connections' },
+        'team/prod': {},
+      },
       connections: {
         'dbeaver-sample-database-sqlite-1': {
           provider: 'sqlite',
           driver: 'sqlite_jdbc',
           name: 'DBeaver Sample Database (SQLite)',
+          folder: 'team/prod',
           configuration: {
             database: sqliteFile,
             url: `jdbc:sqlite:${sqliteFile}`,
@@ -166,9 +170,56 @@ try {
   check('identity treats the same account as one endpoint', account('demo') === account('demo'))
   check('identity separates two accounts on one server', account('demo') !== account('reporter'))
 
+  // DBeaver stores folders as a path-keyed map and a connection names its folder
+  // by path. Old files may instead carry only parent links and no ancestor entry;
+  // the scan expands those the same way DBeaver does on load.
+  const folderTree = host.__test.dbeaverFolders(
+    {
+      team: {},
+      'team/prod': { description: 'Production' },
+      old: { parent: 'legacy' },
+      '   ': { parent: 'team' },
+    },
+    {
+      a: { folder: ' team/prod ' },
+      b: { folder: '/team/prod/read only/' },
+      c: { folder: 'missing/' },
+    },
+  )
+  check(
+    'DBeaver folders keep declaration order and expand missing ancestors',
+    folderTree.map((folder) => folder.path).join(',') ===
+      'team,team/prod,legacy,legacy/old,team/prod/read only,missing',
+    folderTree.map((folder) => folder.path).join(','),
+  )
+  check(
+    'DBeaver folders carry the parent path and the description',
+    folderTree.find((folder) => folder.path === 'team/prod')?.parent === 'team' &&
+      folderTree.find((folder) => folder.path === 'team/prod')?.name === 'prod' &&
+      folderTree.find((folder) => folder.path === 'team/prod')?.description === 'Production' &&
+      folderTree.find((folder) => folder.path === 'legacy/old')?.parent === 'legacy' &&
+      folderTree.find((folder) => folder.path === 'missing')?.parent === null,
+  )
+  check(
+    'DBeaver folders are created once even with whitespace and slashes around paths',
+    folderTree.filter((folder) => folder.path === 'team/prod').length === 1 &&
+      folderTree.filter((folder) => folder.path === 'team/prod/read only').length === 1,
+  )
+
   const scan = await call('GET', '/dbeaver/scan')
   const all = (scan.body.sources || []).flatMap((source) => source.connections)
   check('dbeaver scan finds the sample connection', all.some((entry) => entry.kind === 'sqlite'), `${all.length} connection(s)`)
+  const sampleFolders = (scan.body.sources || []).flatMap((source) => source.folders || [])
+  check(
+    'dbeaver scan sends its folders in order',
+    sampleFolders.map((folder) => folder.path).join(',') === 'team,team/prod',
+    JSON.stringify(sampleFolders),
+  )
+  check(
+    'dbeaver scan names the folder of each connection',
+    all.find((entry) => entry.kind === 'sqlite')?.folder === 'team/prod',
+    all.find((entry) => entry.kind === 'sqlite')?.folder,
+  )
 
   // A connection saved through the DBeaver driver dialog carries only the JDBC
   // URL; host/database/user must come out of it.
