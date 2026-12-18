@@ -103,7 +103,8 @@ oracle://system:dbmcp-demo@127.0.0.1:1521/FREEPDB1
 | ------- | ----- | --- |
 | Sidebar entry gone, plugin card says *not installed* | `package.json` carries a UTF-8 BOM, so the host's `JSON.parse` fails and the bundle is skipped silently | rewrite the file without a BOM (any editor's "UTF-8 without BOM"), then toggle the plugin off and on in the **Plugins** panel |
 | Panel says *Host interface disconnected* | the Host half is not mounted (plugin disabled, or bundle failed to load) | check the plugin card, then reload the page |
-| Edited `src/host.js` but nothing changed | the Cordis entry is imported once per process | `POST /plugins/db-mcp/api/reload`, or restart DSH after changing `index.js` |
+| Edited `src/host.js` but nothing changed | the Cordis entry is imported once per process | reload the Host with `POST /plugins/db-mcp/api/reload` or restart DSH; the masthead's **Refresh page** only reloads the browser. Restart DSH after changing `index.js` |
+| DBeaver connections or groups changed on disk, but the import page still lists the old tree | the open page still holds the scan it loaded earlier | **Refresh page** in the masthead (a plain page reload; running database work continues), then reopen **Import from DBeaver** |
 | Tools missing from the agent | the Python server never started | *Runtime* → tools count and error; then **Restart MCP** in that card |
 | `unknown tool "mcp__db__…"` right after a restart | tool registration was disposed with the old process | restart DSH once, then drive restarts from **Restart MCP** under *Runtime* |
 | Oracle login fails with `DPY-6005` | listener unreachable, or host/port wrong | `docker ps`, then *Test* again |

@@ -96,9 +96,9 @@ If the sidebar entry disappears after a restart, see
 
 ## The panel
 
-Sidebar → **Data sources**. The masthead carries **‹ Back to chat**, the title, a
-**Web UI** button, and the connection and version pills. Below the masthead, twelve
-tabs:
+Sidebar → **Data sources**. The masthead carries **‹ Back to chat**, the title,
+**Docs**, **Web UI**, **Refresh page**, and the connection
+and version pills. Below the masthead, twelve tabs:
 
 | Tab | What it does |
 | ---- | ------------ |
@@ -124,6 +124,12 @@ standalone, the page already is that, so the button is not drawn. The host start
 the server on the first click and hands back the address (a second click reopens
 the same one rather than starting a duplicate), and the server closes itself when
 it sits idle.
+
+**Refresh page** sits to the right of **Web UI** (and to the right of **Docs**
+in the standalone page). It reloads the browser page without calling the Host
+or interrupting running database work, so re-reading saved settings and
+DBeaver connections and groups needs only this button. It is available both
+inside DSH and in the standalone page.
 
 The list opens with a status strip: whether the MCP bridge is up, the total number of
 sources, how many probed healthy, and which ones failed (with their names), with the

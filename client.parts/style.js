@@ -419,6 +419,9 @@
       .dbmcp-hint.is-warn {
         color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 55%, var(--dsw-alias-label-primary));
       }
+      .dbmcp-hint.is-error {
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
+      }
       /* The identifier is the handle every MCP tool takes as its datasource
          argument, so it gets a chip of its own instead of trailing the target
          string: the label says what it is, the mono value is what gets pasted

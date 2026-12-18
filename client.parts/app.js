@@ -13540,6 +13540,20 @@ function groupTables(tables) {
                 webUiBusy ? t('header.webUiBusy') : t('header.webUi'),
                 h('span', { className: 'dbmcp-docs-arrow', 'aria-hidden': 'true' }, '↗'),
               ),
+          /* The last action before the status pills: a plain browser reload that
+             re-reads saved data and DBeaver's groups, without calling the Host or
+             interrupting database work. Available standalone as well as in DSH. */
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'dbmcp-docs dbmcp-webui dbmcp-refresh',
+              title: t('header.refreshHint'),
+              onClick: () => window.location.reload(),
+            },
+            t('header.refreshPage'),
+            h('span', { className: 'dbmcp-docs-arrow', 'aria-hidden': 'true' }, '↻'),
+          ),
           webUiNotice ? h('span', { className: 'dbmcp-hint' }, webUiNotice) : null,
           webUiOccupied
             ? h(

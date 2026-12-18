@@ -1576,6 +1576,17 @@ check('masthead: a Web UI button starts the standalone page, left of the status 
 // platform's chrome: unstyled it drew as a grey box with a 2px outset bevel
 // beside a link with no fill. The reset is what makes the two line up.
 check('masthead: the Web UI button is reset to the docs link\'s plain-ink look', /\.dbmcp-webui\s*\{[^}]*appearance:\s*none/.test(source) && /\.dbmcp-webui\s*\{[^}]*border:\s*0/.test(source) && /\.dbmcp-webui\s*\{[^}]*background:\s*none/.test(source))
+// Refresh page is the one masthead action for re-reading state: a plain browser
+// reload that works inside DSH and standalone, with no Host call and no
+// interrupted database work. It replaces Restart plugin as the final action.
+const refreshButtonAt = appSource.indexOf("className: 'dbmcp-docs dbmcp-webui dbmcp-refresh'")
+const webUiButtonAt = appSource.indexOf("className: 'dbmcp-docs dbmcp-webui'")
+const firstStatusPillAt = refreshButtonAt > 0 ? appSource.indexOf("className: 'dbmcp-pill'", refreshButtonAt) : -1
+const refreshButtonStart = refreshButtonAt > 0 ? appSource.lastIndexOf('h(', refreshButtonAt) : -1
+const refreshButtonSource = refreshButtonStart > 0 && refreshButtonAt > 0 ? appSource.slice(refreshButtonStart, refreshButtonAt + 320) : ''
+check('masthead: Refresh page is a plain reload available inside DSH and standalone', refreshButtonAt > 0 && !/standalone\s*\?\s*null\s*:\s*h\(/.test(refreshButtonSource) && /title: t\('header\.refreshHint'\)/.test(refreshButtonSource) && /onClick: \(\) => window\.location\.reload\(\)/.test(refreshButtonSource) && /t\('header\.refreshPage'\)/.test(refreshButtonSource) && !/apiPost/.test(refreshButtonSource))
+check('masthead: Refresh page sits right of Web UI as the last action before the status pills', refreshButtonAt > 0 && webUiButtonAt > 0 && firstStatusPillAt > 0 && refreshButtonAt > webUiButtonAt && refreshButtonAt < firstStatusPillAt && /standalone\s*\n\s*\?\s*null\s*\n\s*:\s*h\([\s\S]{0,180}?className: 'dbmcp-docs dbmcp-webui'/.test(appSource))
+check('masthead: Restart plugin is gone; only Refresh page remains', !/restartPlugin|pluginBusy|pluginError|dbmcp-restart|header\.restart/.test(source + appSource + styleSource) && !/apiPost\('\/reload'/.test(appSource))
 // A bundle refusal puts its code beside the message, not inside it, so the
 // sentence can be translated while the backend's English stays as the detail.
 check('datasource share: a bundle refusal is translated by its code', /code: \(data && data\.code\) \|\| ''/.test(source) && /dsFailureOf\(error\)/.test(source) && /'code\.passphraseRequired'/.test(source) && /'code\.passphraseRejected'/.test(source))

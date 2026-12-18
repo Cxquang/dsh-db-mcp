@@ -22,6 +22,11 @@ report of each version in more detail.
 ## [Unreleased]
 
 ### Added
+- **The masthead has a Refresh page button to the right of Web UI.** Refresh page
+  reloads the browser page without calling the Host or interrupting running
+  database work, which is enough to re-read saved settings and DBeaver
+  connections and groups. It is available both inside DSH and in the standalone
+  page.
 - **The DBeaver import page mirrors the DBeaver Navigator tree.** Each workspace
   file shows its declared folders in order and nested by path, including empty
   folders and legacy parent-only entries, with root connections left loose. Each

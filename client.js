@@ -868,6 +868,8 @@ window.__ModuleLoader__.load({
         'header.backToChat': 'Back to chat',
         'header.docs': 'Docs',
         'header.docsHint': 'Open the online documentation in your browser',
+        'header.refreshPage': 'Refresh page',
+        'header.refreshHint': 'Reload this page. Running database work continues.',
         'header.webUi': 'Web UI',
         'header.webUiHint': 'Open this panel as a page of its own, in a new browser tab',
         'header.webUiBusy': 'Starting the page…',
@@ -1776,6 +1778,8 @@ window.__ModuleLoader__.load({
         'header.backToChat': '返回会话',
         'header.docs': '在线文档',
         'header.docsHint': '在浏览器里打开在线文档',
+        'header.refreshPage': '刷新页面',
+        'header.refreshHint': '只刷新当前页面；正在进行的数据库操作不会中断。',
         'header.webUi': 'Web UI',
         'header.webUiHint': '在浏览器新标签页里把这个面板当作独立页面打开',
         'header.webUiBusy': '正在启动页面……',
@@ -2334,6 +2338,9 @@ window.__ModuleLoader__.load({
       }
       .dbmcp-hint.is-warn {
         color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 55%, var(--dsw-alias-label-primary));
+      }
+      .dbmcp-hint.is-error {
+        color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
       }
       /* The identifier is the handle every MCP tool takes as its datasource
          argument, so it gets a chip of its own instead of trailing the target
@@ -19341,6 +19348,20 @@ function groupTables(tables) {
                 webUiBusy ? t('header.webUiBusy') : t('header.webUi'),
                 h('span', { className: 'dbmcp-docs-arrow', 'aria-hidden': 'true' }, '↗'),
               ),
+          /* The last action before the status pills: a plain browser reload that
+             re-reads saved data and DBeaver's groups, without calling the Host or
+             interrupting database work. Available standalone as well as in DSH. */
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'dbmcp-docs dbmcp-webui dbmcp-refresh',
+              title: t('header.refreshHint'),
+              onClick: () => window.location.reload(),
+            },
+            t('header.refreshPage'),
+            h('span', { className: 'dbmcp-docs-arrow', 'aria-hidden': 'true' }, '↻'),
+          ),
           webUiNotice ? h('span', { className: 'dbmcp-hint' }, webUiNotice) : null,
           webUiOccupied
             ? h(

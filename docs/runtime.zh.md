@@ -95,7 +95,8 @@ oracle://system:dbmcp-demo@127.0.0.1:1521/FREEPDB1
 | ---- | ---- | ---- |
 | 侧栏入口消失，插件卡片显示 *未安装* | `package.json` 带 UTF-8 BOM，Host 的 `JSON.parse` 失败，整个 bundle 被静默跳过 | 用编辑器另存为「UTF-8 无 BOM」，再到 **插件** 面板把插件关掉再打开 |
 | 面板显示 *Host 接口未连接* | Host 半边没挂载（插件被禁用，或 bundle 加载失败） | 检查插件卡片，然后刷新页面 |
-| 改了 `src/host.js` 但没有变化 | Cordis 入口在每个进程里只导入一次 | `POST /plugins/db-mcp/api/reload`；改过 `index.js` 则需重启 DSH |
+| 改了 `src/host.js` 但没有变化 | Cordis 入口在每个进程里只导入一次 | 调用 `POST /plugins/db-mcp/api/reload` 或重启 DSH；页头的 **刷新页面** 只重载浏览器页面。改过 `index.js` 则需重启 DSH |
+| DBeaver 里改了连接或分组，导入页还是旧树 | 当前页面还持有先前扫描的结果 | 点页头的 **刷新页面**（只重载页面，正在进行的数据库操作不会中断），再重新打开 **从 DBeaver 导入** |
 | 智能体看不到工具 | Python 服务没起来 | *运行时诊断* 里看工具数与错误，然后点 **重启 MCP** |
 | 重启后立刻报 `unknown tool "mcp__db__…"` | 工具注册随旧进程被释放 | 重启一次 DSH，之后的重启都用 **重启 MCP** |
 | Oracle 登录报 `DPY-6005` | 监听不可达，或主机/端口不对 | `docker ps` 确认容器，再点 *测试* |
