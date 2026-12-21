@@ -4500,6 +4500,9 @@ function groupTables(tables) {
       const [filter, setFilter] = React.useState('')
       const [copiedReason, setCopiedReason] = React.useState(null)
       const [collapsed, setCollapsed] = React.useState([])
+      const [renameDraft, setRenameDraft] = React.useState(null)
+      const [renameBusy, setRenameBusy] = React.useState(false)
+      const [renameError, setRenameError] = React.useState(null)
 
       React.useEffect(() => {
         let alive = true
@@ -4522,6 +4525,7 @@ function groupTables(tables) {
         setSelected((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]))
 
       const runImport = async () => {
+        if (busy || renameBusy || renameDraft) return
         setBusy(true)
         try {
           const data = await apiPost('/dbeaver/import', { ids: selected })
@@ -4531,6 +4535,78 @@ function groupTables(tables) {
         } finally {
           setBusy(false)
         }
+      }
+
+      const beginRename = (file, item) => {
+        if (busy || renameBusy || renameDraft) return
+        setRenameDraft({ file, id: item.id, name: item.name || item.id })
+        setRenameError(null)
+      }
+
+      const changeRename = (name) => setRenameDraft((prev) => (prev ? { ...prev, name } : prev))
+
+      const cancelRename = () => {
+        if (renameBusy) return
+        setRenameDraft(null)
+        setRenameError(null)
+      }
+
+      /* Rename the connection where DBeaver keeps it, then show the saved name in
+         this scan. The import below rescans that file, so its new identifier is
+         derived from this name without a second mapping to keep in sync. */
+      const submitRename = async () => {
+        if (!renameDraft || renameBusy || busy) return
+        const target = renameDraft
+        const name = target.name.trim()
+        if (!name) {
+          setRenameError(t('import.renameEmpty'))
+          return
+        }
+        if (name.length > 64) {
+          setRenameError(fmt(t('import.renameTooLong'), { n: 64 }))
+          return
+        }
+        setRenameBusy(true)
+        setRenameError(null)
+        try {
+          const data = await apiPost('/dbeaver/rename', { id: target.id, file: target.file, name })
+          const savedName = (data && data.connection && data.connection.name) || name
+          setState((prev) => {
+            if (!prev.data) return prev
+            return {
+              ...prev,
+              data: {
+                ...prev.data,
+                sources: (prev.data.sources || []).map((source) =>
+                  source.file !== target.file
+                    ? source
+                    : {
+                        ...source,
+                        connections: (source.connections || []).map((item) =>
+                          item.id === target.id ? { ...item, name: savedName } : item,
+                        ),
+                      },
+                ),
+              },
+            }
+          })
+          setRenameDraft(null)
+        } catch (error) {
+          setRenameError(String((error && error.message) || error))
+        } finally {
+          setRenameBusy(false)
+        }
+      }
+
+      const rename = {
+        draft: renameDraft,
+        busy: renameBusy,
+        error: renameError,
+        locked: busy || renameBusy,
+        begin: beginRename,
+        change: changeRename,
+        cancel: cancelRename,
+        submit: submitRename,
       }
 
       /* Copy the reason verbatim. It is the one thing on an unmappable row worth
@@ -4602,7 +4678,7 @@ function groupTables(tables) {
           ),
           h(
             'button',
-            { type: 'button', className: 'dbmcp-btn is-primary', disabled: busy || selected.length === 0, onClick: runImport },
+            { type: 'button', className: 'dbmcp-btn is-primary', disabled: busy || renameBusy || Boolean(renameDraft) || selected.length === 0, onClick: runImport },
             busy ? t('action.importing') : `${t('action.importSelected')} (${selected.length})`,
           ),
           /* Two counts with two meanings: the box counts what the filter shows,
@@ -4647,6 +4723,8 @@ function groupTables(tables) {
                         onTogglePick: togglePick,
                         onToggleCollapse: toggleFolder,
                         copiedReason,
+                        file: source.file,
+                        rename,
                         toggle,
                         copyReason,
                       }),
@@ -4663,6 +4741,8 @@ function groupTables(tables) {
                               selected,
                               existing,
                               copiedReason,
+                              file: source.file,
+                              rename,
                               toggle,
                               copyReason,
                             }),
@@ -4698,11 +4778,57 @@ function groupTables(tables) {
 
     function ImportRow(props) {
       const { t, item, selected, existing, copiedReason, toggle, copyReason } = props
+      const rename = props.rename
       const duplicate = item.alreadyImported === true
       const taken = duplicate || existing.includes(item.id)
       /* "Unmappable" is its own case: the row has no target and nothing to
          import, only the reason the Host refused it. */
       const unmappable = !item.importable && !duplicate && Boolean(item.reason)
+      const editing = Boolean(rename && rename.draft && rename.draft.file === props.file && rename.draft.id === item.id)
+      const renameBlocked = Boolean(rename && (rename.busy || rename.locked || rename.draft))
+      const nameNode = editing
+        ? h(
+            'form',
+            {
+              className: 'dbmcp-item-rename dbmcp-import-rename',
+              onSubmit: (event) => {
+                event.preventDefault()
+                void rename.submit()
+              },
+            },
+            h(TextInput, {
+              value: rename.draft.name,
+              placeholder: t('import.renamePlaceholder'),
+              title: t('import.renameHint'),
+              autoFocus: true,
+              disabled: rename.busy || rename.locked,
+              onChange: rename.change,
+              onKeyDown: (event) => {
+                if (event.key !== 'Escape') return
+                event.preventDefault()
+                rename.cancel()
+              },
+            }),
+            h(
+              'button',
+              { type: 'submit', className: 'dbmcp-btn is-small is-primary', disabled: rename.busy || rename.locked },
+              rename.busy ? t('action.saving') : t('group.save'),
+            ),
+            h(
+              'button',
+              { type: 'button', className: 'dbmcp-btn is-small', disabled: rename.busy, onClick: rename.cancel },
+              t('group.cancel'),
+            ),
+          )
+        : h(
+            'span',
+            {
+              className: rename && rename.begin ? 'is-renamable' : undefined,
+              title: rename && rename.begin ? t('import.renameHint') : undefined,
+              onDoubleClick: rename && rename.begin ? () => rename.begin(props.file, item) : undefined,
+            },
+            item.name || item.id,
+          )
       return h(
         'li',
         { className: 'dbmcp-item' + (duplicate ? ' is-taken' : ''), key: item.id },
@@ -4722,10 +4848,30 @@ function groupTables(tables) {
                   onChange: () => toggle(item.id),
                 })
               : null,
-            h('span', null, item.name || item.id),
+            nameNode,
             item.kind ? h('span', { className: 'dbmcp-pill' }, item.kind) : null,
             duplicate ? h('span', { className: 'dbmcp-pill' }, t('import.already')) : null,
+            !editing && rename && rename.begin
+              ? h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dbmcp-btn is-small is-plain dbmcp-import-rename-btn',
+                    title: t('import.renameHint'),
+                    disabled: renameBlocked,
+                    onClick: (event) => {
+                      event.stopPropagation()
+                      rename.begin(props.file, item)
+                    },
+                  },
+                  t('import.rename'),
+                )
+              : null,
           ),
+          editing ? h('div', { className: 'dbmcp-hint dbmcp-import-rename-note' }, t('import.renameNote')) : null,
+          editing && rename.error
+            ? h('div', { className: 'dbmcp-probe is-error dbmcp-import-rename-error', role: 'alert' }, rename.error)
+            : null,
           h(
             'div',
             { className: 'dbmcp-item-target' + (unmappable ? ' dbmcp-item-reason' : '') },
@@ -4819,6 +4965,8 @@ function groupTables(tables) {
                         selected: props.selected,
                         existing: props.existing,
                         copiedReason: props.copiedReason,
+                        file: props.file,
+                        rename: props.rename,
                         toggle: props.toggle,
                         copyReason: props.copyReason,
                       }),

@@ -21,6 +21,13 @@ report of each version in more detail.
 
 ## [Unreleased]
 
+### Added
+- **DBeaver connections can be renamed from the import page.** **Rename** (or
+  double-clicking the name) edits the row in place; saving writes the trimmed
+  name back to the workspace's `data-sources.json` while keeping its formatting,
+  folder, target and credentials. Importing that connection afterwards derives
+  its registry identifier and display name from the new name.
+
 ## [3.6.0] - 2026-12-19
 
 ### Added

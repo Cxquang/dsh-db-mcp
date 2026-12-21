@@ -279,6 +279,17 @@ when some are ticked. Already-added and unmappable rows, and rows hidden by the
 search filter, are never counted. The arrow folds or unfolds a branch without
 changing the selection.
 
+Every connection row can be renamed on the import page with **Rename** or by
+double-clicking its name. Enter or **Save** writes the trimmed name back to that
+connection's DBeaver `data-sources.json`, so DBeaver shows the new name too; the
+file's indentation, line endings and BOM stay intact, and other connections and
+folders are left alone. Names are required and at most 64 characters; a rename
+changes only the name, never the target, saved password or an already-imported
+source. Importing the connection afterwards derives its **identifier** from the
+new name (renaming `Old name` to `New name` imports it as `new-name` instead of
+`old-name`). If DBeaver is running, let it reload the workspace after the file
+changes so its cached copy does not overwrite the new name.
+
 A few details make real DBeaver workspaces work:
 
 - Connections created through the driver dialog often carry only a JDBC URL

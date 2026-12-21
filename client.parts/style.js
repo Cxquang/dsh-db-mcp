@@ -2264,6 +2264,13 @@
         flex: 0 0 200px;
         width: 200px;
       }
+      .dbmcp-import-rename-btn {
+        flex: 0 0 auto;
+        white-space: nowrap;
+      }
+      .dbmcp-import-rename-note {
+        margin-top: 4px;
+      }
       .dbmcp-item-actions {
         display: flex;
         align-items: center;

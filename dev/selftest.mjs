@@ -55,8 +55,8 @@ const sqliteFile = join(dbeaverHome, 'sample.db')
           },
         },
       },
-    }),
-  )
+      }, null, '\t') + '\n',
+    )
 }
 
 const host = createHost({ dir, dbeaverRoots: [dbeaverHome], config: { probeTimeoutMs: 5000 } })
@@ -563,7 +563,82 @@ try {
       `${identity} vs ${otherUser}`,
     )
 
+    const dbeaverFile = join(dbeaverHome, 'workspace6', 'General', '.dbeaver', 'data-sources.json')
+    const originalDbeaverName = 'DBeaver Sample Database (SQLite)'
+    const beforeRename = await readFile(dbeaverFile, 'utf8')
+    const blankRename = await call('POST', '/dbeaver/rename', {
+      id: importable.id,
+      file: dbeaverFile,
+      name: '   ',
+    })
+    const longRename = await call('POST', '/dbeaver/rename', {
+      id: importable.id,
+      file: dbeaverFile,
+      name: 'x'.repeat(65),
+    })
+    const outsideRename = await call('POST', '/dbeaver/rename', {
+      id: importable.id,
+      file: join(dir, 'datasources.json'),
+      name: 'Outside the DBeaver roots',
+    })
+    check(
+      'dbeaver rename rejects a blank or overlong name and a path outside its roots',
+      blankRename.status === 400 &&
+        longRename.status === 400 &&
+        outsideRename.status === 404 &&
+        (await readFile(dbeaverFile, 'utf8')) === beforeRename,
+      `${blankRename.status}/${longRename.status}/${outsideRename.status}`,
+    )
+    const renamedName = 'Renamed DBeaver Sample'
+    const renamed = await call('POST', '/dbeaver/rename', { id: importable.id, file: dbeaverFile, name: `  ${renamedName}  ` })
+    const afterRename = await readFile(dbeaverFile, 'utf8')
+    const renamedConfig = JSON.parse(afterRename)
+    check(
+      'dbeaver rename writes the trimmed name into the scanned DBeaver file',
+      renamed.status === 200 &&
+        renamed.body.connection?.id === importable.id &&
+        renamed.body.connection?.name === renamedName &&
+        renamedConfig.connections[importable.id]?.name === renamedName &&
+        renamedConfig.connections[importable.id]?.configuration?.database === sqliteFile &&
+        renamedConfig.folders?.['team/prod'] &&
+        renamedConfig.connections[importable.id]?.folder === 'team/prod',
+      JSON.stringify(renamed.body),
+    )
+    check(
+      'dbeaver rename keeps tab indentation, line endings and the trailing newline',
+      afterRename === `${JSON.stringify(renamedConfig, null, '\t')}\n` &&
+        afterRename.includes('\n\t"folders":') &&
+        afterRename.includes('\n\t\t"team":') &&
+        !afterRename.includes('\r'),
+    )
+    const renamedScan = await call('GET', '/dbeaver/scan')
+    const renamedEntry = renamedScan.body.sources
+      ?.flatMap((source) => source.connections)
+      .find((entry) => entry.id === importable.id)
+    check(
+      'dbeaver scan reads back the renamed connection',
+      renamedEntry?.name === renamedName && renamedEntry?.alreadyImported === true,
+      JSON.stringify(renamedEntry),
+    )
     await call('POST', '/datasources/delete', { id: importedId })
+    const renamedImport = await call('POST', '/dbeaver/import', { ids: [importable.id] })
+    const renamedId = renamedImport.body.imported?.[0]?.id
+    check(
+      'importing after a rename derives the identifier and display name from the new name',
+      renamedImport.body.imported?.length === 1 &&
+        renamedId === 'renamed-dbeaver-sample' &&
+        renamedId !== importedId &&
+        renamedImport.body.imported?.[0]?.name === renamedName,
+      JSON.stringify(renamedImport.body.imported),
+    )
+    check(
+      'the renamed source is stored under the new identifier with the old settings',
+      (await readFile(join(dir, 'datasources.json'), 'utf8')).includes('"id": "renamed-dbeaver-sample"') &&
+        (await readFile(join(dir, 'datasources.json'), 'utf8')).includes(JSON.stringify(sqliteFile).slice(1, -1)),
+    )
+    await call('POST', '/datasources/delete', { id: renamedId })
+    const restored = await call('POST', '/dbeaver/rename', { id: importable.id, file: dbeaverFile, name: originalDbeaverName })
+    check('dbeaver rename can restore the original name', restored.status === 200 && JSON.parse(await readFile(dbeaverFile, 'utf8')).connections[importable.id].name === originalDbeaverName)
     await call('POST', '/datasources/save', {
       id: 'chinook',
       name: 'Chinook renamed',

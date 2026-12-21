@@ -38,6 +38,7 @@ are `GET`; every mutation is `POST` (the same-origin check compares `Origin` wit
 | `POST /ui/start` | start the standalone page on its own port and return its address (`{ url, opened, reused }`); a second call reopens the same server rather than starting another. DSH only: standalone answers `404 dsh_only` |
 | `POST /groups/save` · `POST /groups/delete` | create, rename (`from`) or delete a group |
 | `POST /dbeaver/import` | copy selected DBeaver connections into the registry |
+| `POST /dbeaver/rename` | change one scanned DBeaver connection's display name (`{ file, id, name }`, 1–64 characters after trimming) by writing its `data-sources.json`; only files under the configured DBeaver roots are accepted. Keeps the connection's DBeaver key, target, folder, credentials and formatting; importing it afterwards derives the registry identifier from the new name |
 | `POST /mcp/start` · `POST /mcp/restart` | start or restart the Python MCP server |
 | `GET /relations?datasource=…[&status=…][&source=…]` | the relation graph of one datasource: every edge with its endpoints, source, status, condition, counters and history, plus `counts` over the whole graph (the filter never shrinks the counters). `datasource` is required: a call without one is `400`, the same as `GET /schema` |
 | `POST /relations/discover` | import the foreign keys the catalog declares (`{ datasource, schema? }`) |

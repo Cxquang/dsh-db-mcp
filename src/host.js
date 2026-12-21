@@ -11,6 +11,7 @@
  *   POST /datasources/save         create or update a source
  *   POST /datasources/delete       remove a source and its stored secret
  *   POST /datasources/test         real login probe (SQLite via node:sqlite, the rest via the Python drivers)
+ *   POST /dbeaver/rename           rename a connection in its DBeaver file
  *   POST /dbeaver/import           copy DBeaver connections into the registry
  *   POST /datasources/bundle/preview  plan a received datasource bundle
  *   POST /datasources/bundle/import   apply a received datasource bundle
@@ -479,7 +480,7 @@ async function readJson(file) {
        editor would otherwise show up as invalid and every setting in it would be
        ignored. */
     const text = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;
-    return { missing: false, value: JSON.parse(text), error: null };
+    return { missing: false, raw, value: JSON.parse(text), error: null };
   } catch (error) {
     return {
       missing: false,
@@ -499,11 +500,11 @@ async function readJson(file) {
  */
 let tempSerial = 0;
 
-async function writeJsonAtomic(file, value, mode) {
+async function writeTextAtomic(file, text, mode) {
   await mkdir(join(file, ".."), { recursive: true });
   tempSerial = (tempSerial + 1) % 1e6;
   const temp = `${file}.tmp-${process.pid}-${Date.now()}-${tempSerial}`;
-  await writeFile(temp, `${JSON.stringify(value, null, 2)}\n`, {
+  await writeFile(temp, text, {
     encoding: "utf8",
     mode: mode || 0o600,
   });
@@ -515,6 +516,23 @@ async function writeJsonAtomic(file, value, mode) {
       /* best effort where POSIX modes are unavailable */
     }
   }
+}
+
+async function writeJsonAtomic(file, value, mode) {
+  await writeTextAtomic(file, `${JSON.stringify(value, null, 2)}\n`, mode);
+}
+
+/* DBeaver's file belongs to another editor: keep its byte-order mark, line endings,
+   indentation and trailing newline so one rename does not reformat the workspace. */
+function formatJsonLike(raw, value) {
+  const bom = raw.charCodeAt(0) === 0xfeff ? "\ufeff" : "";
+  const text = bom ? raw.slice(1) : raw;
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const indents = [...text.matchAll(/\r?\n([ \t]+)"/g)].map((match) => match[1]);
+  const indent = indents.length ? indents.reduce((a, b) => (b.length < a.length ? b : a)) : null;
+  const body = JSON.stringify(value, null, indent === null ? undefined : indent);
+  const ending = /\r?\n$/.test(text) ? eol : "";
+  return bom + (indent === null ? body : body.replace(/\n/g, eol)) + ending;
 }
 
 /* --------------------------------------------------------------- schemas */
@@ -2095,6 +2113,31 @@ function dbeaverFolders(rawFolders, connections) {
   return folders;
 }
 
+async function dbeaverDataFiles(roots) {
+  const files = [];
+  for (const root of roots) {
+    const entries = await listDir(root);
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      if (!/^workspace\d*$/i.test(entry.name) && entry.name !== "General")
+        continue;
+      const base = entry.name === "General" ? root : join(root, entry.name);
+      for (const candidate of [
+        join(base, "General", ".dbeaver", "data-sources.json"),
+        join(base, ".dbeaver", "data-sources.json"),
+      ]) {
+        try {
+          await stat(candidate);
+          if (!files.includes(candidate)) files.push(candidate);
+        } catch {
+          /* not here */
+        }
+      }
+    }
+  }
+  return files;
+}
+
 async function scanDBeaver(options = {}) {
   // The scanning endpoint must never hand a password to the page, but the
   // import path needs it to seed secrets.json, so it is opt-in here.
@@ -2119,27 +2162,7 @@ async function scanDBeaver(options = {}) {
   // at a throwaway DBeaver home so it never depends on what happens to be saved
   // in the editor on this machine.
   const roots = Array.isArray(options.roots) ? options.roots : dbeaverRoots();
-  const files = [];
-  for (const root of roots) {
-    const entries = await listDir(root);
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
-      if (!/^workspace\d*$/i.test(entry.name) && entry.name !== "General")
-        continue;
-      const base = entry.name === "General" ? root : join(root, entry.name);
-      for (const candidate of [
-        join(base, "General", ".dbeaver", "data-sources.json"),
-        join(base, ".dbeaver", "data-sources.json"),
-      ]) {
-        try {
-          await stat(candidate);
-          if (!files.includes(candidate)) files.push(candidate);
-        } catch {
-          /* not here */
-        }
-      }
-    }
-  }
+  const files = await dbeaverDataFiles(roots);
 
   const sources = [];
   const problems = [];
@@ -5708,6 +5731,70 @@ export function createHost(options = {}) {
     return withRegistry(() => importDatasourcesUnlocked(payload));
   }
 
+  async function renameDbeaverConnection(payload) {
+    const id = trimmed(payload && payload.id);
+    const name = trimmed(payload && payload.name);
+    const requestedFile = trimmed(payload && payload.file);
+    if (!id) return { status: 400, body: { ok: false, error: "id is required" } };
+    if (!name) return { status: 400, body: { ok: false, error: "name is required" } };
+    if (name.length > 64)
+      return { status: 400, body: { ok: false, error: "name must be at most 64 characters" } };
+    if (!requestedFile)
+      return { status: 400, body: { ok: false, error: "file is required" } };
+    return withRegistry(async () => {
+      const roots = dbeaverRootsOf || dbeaverRoots();
+      const files = await dbeaverDataFiles(Array.isArray(roots) ? roots : []);
+      const wanted = resolve(requestedFile);
+      const file = files.find((candidate) => {
+        const found = resolve(candidate);
+        return process.platform === "win32"
+          ? found.toLowerCase() === wanted.toLowerCase()
+          : found === wanted;
+      });
+      if (!file)
+        return {
+          status: 404,
+          body: { ok: false, error: "DBeaver data-sources.json not found; rescan the import page" },
+        };
+      const read = await readJson(file);
+      if (read.error || read.missing)
+        return { status: 500, body: { ok: false, error: read.error || "DBeaver file is unreadable" } };
+      const connections =
+        read.value && typeof read.value === "object" && !Array.isArray(read.value)
+          ? read.value.connections
+          : null;
+      if (!connections || typeof connections !== "object" || Array.isArray(connections))
+        return { status: 500, body: { ok: false, error: "DBeaver file has no connections object" } };
+      if (!Object.prototype.hasOwnProperty.call(connections, id))
+        return {
+          status: 404,
+          body: { ok: false, error: "connection not found in DBeaver" },
+        };
+      const connection = connections[id];
+      if (!connection || typeof connection !== "object" || Array.isArray(connection))
+        return {
+          status: 500,
+          body: { ok: false, error: "DBeaver connection entry is not an object" },
+        };
+      if (connection.name === name)
+        return { status: 200, body: { ok: true, file, connection: { id, name } } };
+      const next = {
+        ...read.value,
+        connections: { ...connections, [id]: { ...connection, name } },
+      };
+      try {
+        const info = await stat(file);
+        await writeTextAtomic(file, formatJsonLike(read.raw, next), info.mode & 0o777);
+      } catch (error) {
+        return {
+          status: 500,
+          body: { ok: false, error: `could not update DBeaver: ${String((error && error.message) || error)}` },
+        };
+      }
+      return { status: 200, body: { ok: true, file, connection: { id, name } } };
+    });
+  }
+
   /** Export the registry (or a chosen subset) as one bundle, passwords sealed. */
   async function exportDatasourceBundle(ids, passphrase, options = {}) {
     const plaintext = Boolean(options && options.plaintext === true);
@@ -6406,6 +6493,10 @@ export function createHost(options = {}) {
         const result = await importDatasources(payload);
         return sendJson(response, result.status, result.body);
       }
+      if (route === "/dbeaver/rename") {
+        const result = await renameDbeaverConnection(payload);
+        return sendJson(response, result.status, result.body);
+      }
       if (route === "/datasources/bundle/preview") {
         const result = await previewDatasourceBundle(payload);
         return sendJson(response, result.status, result.body);
@@ -6930,6 +7021,7 @@ export function createHost(options = {}) {
       parseOracleUrl,
       mapDBeaverConnection,
       dbeaverFolders,
+      formatJsonLike,
       sourceIdentity,
       credentialTarget,
       probeCredential,

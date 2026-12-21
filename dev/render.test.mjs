@@ -2030,6 +2030,91 @@ check(
   )
 }
 
+/* Renaming from the import page changes the connection where DBeaver stores it.
+   The rows are still rendered directly so the editing controls can be exercised
+   without a browser. */
+{
+  const { ImportRow } = mod.__test
+  const file = 'C:/DBeaver/workspace6/General/.dbeaver/data-sources.json'
+  const item = { id: 'prod', name: 'Old name', kind: 'postgres', target: 'db:5432/app', user: 'app', hasPassword: true, importable: true }
+  const calls = []
+  const rename = (overrides = {}) => ({
+    draft: null,
+    busy: false,
+    error: null,
+    locked: false,
+    begin: (targetFile, target) => calls.push(['begin', targetFile, target.id]),
+    change: (name) => calls.push(['change', name]),
+    cancel: () => calls.push(['cancel']),
+    submit: () => calls.push(['submit']),
+    ...overrides,
+  })
+  const makeRow = (renameOverrides) =>
+    ImportRow({ t, item: { ...item }, selected: [], existing: [], copiedReason: null, toggle: () => {}, copyReason: () => {}, file, rename: rename(renameOverrides) })
+  const display = render('import rename: a row offers an explicit rename action', makeRow)
+  const button = display && collect(display, (node) => node.type === 'button' && node.props.className.includes('dbmcp-import-rename-btn'))[0]
+  check(
+    'import rename: the action names its DBeaver side effect and starts this row',
+    button &&
+      button.children[0] === 'import.rename' &&
+      button.props.title === 'import.renameHint' &&
+      button.props.disabled === false &&
+      (button.props.onClick({ stopPropagation: () => calls.push(['stop']) }), calls.some((call) => call[0] === 'stop') && calls.some((call) => call[0] === 'begin' && call[1] === file && call[2] === 'prod')),
+    JSON.stringify(calls),
+  )
+  const nameSpan = display && collect(display, (node) => node.type === 'span' && node.props.className === 'is-renamable')[0]
+  check(
+    'import rename: double-clicking the name starts the same edit',
+    nameSpan && nameSpan.props.title === 'import.renameHint' && (nameSpan.props.onDoubleClick(), calls.filter((call) => call[0] === 'begin').length === 2),
+  )
+  const editing = render('import rename: the row becomes a form while editing', () =>
+    makeRow({ draft: { file, id: 'prod', name: 'New name' } }),
+  )
+  const form = editing && collect(editing, (node) => node.type === 'form' && node.props.className.includes('dbmcp-import-rename'))[0]
+  const input = editing && collect(editing, (node) => node.type === 'input' && node.props.type === 'text')[0]
+  const save = editing && collect(editing, (node) => node.type === 'button' && node.props.type === 'submit')[0]
+  const cancel = editing && collect(editing, (node) => node.type === 'button' && node.children.includes('group.cancel'))[0]
+  check(
+    'import rename: the form edits the draft and submits or cancels it',
+    Boolean(form && input && save && cancel) &&
+      input.props.value === 'New name' &&
+      input.props.autoFocus === true &&
+      input.props.placeholder === 'import.renamePlaceholder' &&
+      (input.props.onChange({ target: { value: 'Next name' } }), calls.some((call) => call[0] === 'change' && call[1] === 'Next name')) &&
+      (form.props.onSubmit({ preventDefault() {} }), calls.some((call) => call[0] === 'submit')) &&
+      save.children[0] === 'group.save' &&
+      (cancel.props.onClick(), calls.some((call) => call[0] === 'cancel')) &&
+      (input.props.onKeyDown({ key: 'Escape', preventDefault() {} }), calls.filter((call) => call[0] === 'cancel').length === 2),
+  )
+  check(
+    'import rename: editing replaces the button and explains the DBeaver write',
+    editing &&
+      collect(editing, (node) => node.type === 'button' && node.props.className.includes('dbmcp-import-rename-btn')).length === 0 &&
+      texts(editing).includes('import.renameNote'),
+  )
+  const failed = render('import rename: a failed save stays in the form with its error', () =>
+    makeRow({ draft: { file, id: 'prod', name: 'New name' }, error: 'could not update DBeaver' }),
+  )
+  check(
+    'import rename: the failure is an alert inside the form',
+    failed && texts(failed).includes('could not update DBeaver') && collect(failed, (node) => node.props.role === 'alert').length === 1,
+  )
+  const locked = render('import rename: another import locks the rename button', () => makeRow({ locked: true }))
+  check(
+    'import rename: import and rename cannot run together',
+    locked && collect(locked, (node) => node.type === 'button' && node.props.className.includes('dbmcp-import-rename-btn'))[0].props.disabled === true &&
+      /disabled: busy \|\| renameBusy \|\| Boolean\(renameDraft\) \|\| selected\.length === 0/.test(importBody) &&
+      /if \(busy \|\| renameBusy \|\| renameDraft\) return/.test(importBody) &&
+      /locked: busy \|\| renameBusy,/.test(importBody) &&
+      /apiPost\('\/dbeaver\/rename', \{ id: target\.id, file: target\.file, name \}\)/.test(importBody),
+  )
+  check(
+    'import rename: folder and loose rows both receive the file and rename controls',
+    /file: source\.file,\s*rename,/.test(importBody) &&
+      /file: props\.file,\s*rename: props\.rename/.test(importBody),
+  )
+}
+
 const { Breadcrumbs } = mod.__test
 const { localClock, localStamp } = mod.__test
 const crumbs = render('breadcrumbs', () =>
