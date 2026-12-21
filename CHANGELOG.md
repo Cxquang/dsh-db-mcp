@@ -21,6 +21,8 @@ report of each version in more detail.
 
 ## [Unreleased]
 
+## [3.7.0] - 2026-12-21
+
 ### Added
 - **DBeaver connections can be renamed from the import page.** **Rename** (or
   double-clicking the name) edits the row in place; saving writes the trimmed
@@ -3149,7 +3151,8 @@ it shipped as a single unreleased tree.
 - Read-only by default; a source becomes writable only when you say so.
 - Publishing through npm trusted publishing, so no token lives in the repository.
 
-[Unreleased]: https://github.com/halcyon6669/dsh-db-mcp/compare/v3.6.0...HEAD
+[Unreleased]: https://github.com/halcyon6669/dsh-db-mcp/compare/v3.7.0...HEAD
+[3.7.0]: https://github.com/halcyon6669/dsh-db-mcp/compare/v3.6.0...v3.7.0
 [3.6.0]: https://github.com/halcyon6669/dsh-db-mcp/compare/v3.5.0...v3.6.0
 [3.5.0]: https://github.com/halcyon6669/dsh-db-mcp/compare/v3.4.0...v3.5.0
 [3.4.0]: https://github.com/halcyon6669/dsh-db-mcp/compare/v3.3.0...v3.4.0
