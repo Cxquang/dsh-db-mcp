@@ -22,6 +22,8 @@ desktop.ini
 # local scratch
 *.tmp
 *.bak
+.audit/
+decisions.tsv
 
 # agent worktrees: the harness checks branches out under here, they are not
 # part of the plugin and must never be packed
