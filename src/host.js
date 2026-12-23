@@ -2115,23 +2115,33 @@ function dbeaverFolders(rawFolders, connections) {
 
 async function dbeaverDataFiles(roots) {
   const files = [];
+  const collect = async (candidate) => {
+    try {
+      await stat(candidate);
+      if (!files.includes(candidate)) files.push(candidate);
+    } catch {
+      /* not here */
+    }
+  };
   for (const root of roots) {
     const entries = await listDir(root);
     for (const entry of entries) {
       if (!entry.isDirectory()) continue;
-      if (!/^workspace\d*$/i.test(entry.name) && entry.name !== "General")
+      if (entry.name === "General") {
+        await collect(join(root, "General", ".dbeaver", "data-sources.json"));
+        await collect(join(root, ".dbeaver", "data-sources.json"));
         continue;
-      const base = entry.name === "General" ? root : join(root, entry.name);
-      for (const candidate of [
-        join(base, "General", ".dbeaver", "data-sources.json"),
-        join(base, ".dbeaver", "data-sources.json"),
-      ]) {
-        try {
-          await stat(candidate);
-          if (!files.includes(candidate)) files.push(candidate);
-        } catch {
-          /* not here */
-        }
+      }
+      if (!/^workspace\d*$/i.test(entry.name)) continue;
+      const workspace = join(root, entry.name);
+      await collect(join(workspace, "General", ".dbeaver", "data-sources.json"));
+      await collect(join(workspace, ".dbeaver", "data-sources.json"));
+      // DBeaver puts every project in its own folder under the workspace:
+      // workspace6/General, workspace6/ORACLE, workspace6/GaussDB, and so on.
+      // Each project keeps its own .dbeaver/data-sources.json.
+      for (const project of await listDir(workspace)) {
+        if (!project.isDirectory()) continue;
+        await collect(join(workspace, project.name, ".dbeaver", "data-sources.json"));
       }
     }
   }

@@ -21,6 +21,12 @@ report of each version in more detail.
 
 ## [Unreleased]
 
+### Fixed
+- **DBeaver imports now find every project in a workspace.** Scanning a
+  `workspace*` directory also visits each project folder beneath it (such as
+  `workspace6\ORACLE\.dbeaver\data-sources.json`), so connections, folders,
+  credentials and rename targets are no longer limited to `General`.
+
 ## [3.7.0] - 2026-12-21
 
 ### Added
