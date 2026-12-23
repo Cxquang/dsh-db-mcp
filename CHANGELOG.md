@@ -21,6 +21,8 @@ report of each version in more detail.
 
 ## [Unreleased]
 
+## [3.7.1] - 2026-12-23
+
 ### Fixed
 - **DBeaver imports now find every project in a workspace.** Scanning a
   `workspace*` directory also visits each project folder beneath it (such as
@@ -3157,7 +3159,8 @@ it shipped as a single unreleased tree.
 - Read-only by default; a source becomes writable only when you say so.
 - Publishing through npm trusted publishing, so no token lives in the repository.
 
-[Unreleased]: https://github.com/halcyon6669/dsh-db-mcp/compare/v3.7.0...HEAD
+[Unreleased]: https://github.com/halcyon6669/dsh-db-mcp/compare/v3.7.1...HEAD
+[3.7.1]: https://github.com/halcyon6669/dsh-db-mcp/compare/v3.7.0...v3.7.1
 [3.7.0]: https://github.com/halcyon6669/dsh-db-mcp/compare/v3.6.0...v3.7.0
 [3.6.0]: https://github.com/halcyon6669/dsh-db-mcp/compare/v3.5.0...v3.6.0
 [3.5.0]: https://github.com/halcyon6669/dsh-db-mcp/compare/v3.4.0...v3.5.0
