@@ -262,9 +262,10 @@ usable.
 
 ## Importing from DBeaver
 
-The importer looks for `data-sources.json` under
-`%APPDATA%\DBeaverData\workspace*\General\.dbeaver\`, plus the `General` and
-Linux/macOS layouts. When the sibling `credentials-config.json` exists it is
+The importer looks for `.dbeaver\data-sources.json` in every project folder under
+`%APPDATA%\DBeaverData\workspace*\` (for example `workspace6\General\` and
+`workspace6\ORACLE\`), plus the legacy `General` and Linux/macOS layouts. When a
+project's sibling `credentials-config.json` exists it is
 decrypted with DBeaver's built-in key (AES-128-CBC, zero IV, 16-byte prefix — see
 [Tatsh/dbeaver-creds](https://github.com/Tatsh/dbeaver-creds)). Ticked entries are
 copied into the registry, their passwords into `secrets.json`.

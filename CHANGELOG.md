@@ -34,6 +34,14 @@ report of each version in more detail.
   runtime diagnostics but is not added to the pip group the panel installs — it
   ships with the Dameng client; see the README for installation.
 
+## [3.7.1] - 2026-12-23
+
+### Fixed
+- **DBeaver imports now find every project in a workspace.** Scanning a
+  `workspace*` directory also visits each project folder beneath it (such as
+  `workspace6\ORACLE\.dbeaver\data-sources.json`), so connections, folders,
+  credentials and rename targets are no longer limited to `General`.
+
 ## [3.7.0] - 2026-12-21
 
 ### Added
@@ -3164,7 +3172,8 @@ it shipped as a single unreleased tree.
 - Read-only by default; a source becomes writable only when you say so.
 - Publishing through npm trusted publishing, so no token lives in the repository.
 
-[Unreleased]: https://github.com/halcyon6669/dsh-db-mcp/compare/v3.7.0...HEAD
+[Unreleased]: https://github.com/halcyon6669/dsh-db-mcp/compare/v3.7.1...HEAD
+[3.7.1]: https://github.com/halcyon6669/dsh-db-mcp/compare/v3.7.0...v3.7.1
 [3.7.0]: https://github.com/halcyon6669/dsh-db-mcp/compare/v3.6.0...v3.7.0
 [3.6.0]: https://github.com/halcyon6669/dsh-db-mcp/compare/v3.5.0...v3.6.0
 [3.5.0]: https://github.com/halcyon6669/dsh-db-mcp/compare/v3.4.0...v3.5.0

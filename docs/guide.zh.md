@@ -148,7 +148,7 @@ MySQL、MariaDB 与 TDSQL 集群同样支持：连接会依次尝试每个节点
 
 ## 从 DBeaver 导入
 
-导入器会在 `%APPDATA%\DBeaverData\workspace*\General\.dbeaver\` 下找 `data-sources.json`，同时兼容 `General` 布局与 Linux/macOS 布局。同目录存在 `credentials-config.json` 时，会用 DBeaver 内置密钥解密（AES-128-CBC、零 IV、前 16 字节前缀——参考 [Tatsh/dbeaver-creds](https://github.com/Tatsh/dbeaver-creds)）。勾选的连接被复制进注册表，口令写入 `secrets.json`。
+导入器会在 `%APPDATA%\DBeaverData\workspace*\` 下的每个项目目录里找 `.dbeaver\data-sources.json`（例如 `workspace6\General\`、`workspace6\ORACLE\`），同时兼容旧的 `General` 布局与 Linux/macOS 布局。项目同目录存在 `credentials-config.json` 时，会用 DBeaver 内置密钥解密（AES-128-CBC、零 IV、前 16 字节前缀——参考 [Tatsh/dbeaver-creds](https://github.com/Tatsh/dbeaver-creds)）。勾选的连接被复制进注册表，口令写入 `secrets.json`。
 
 导入列表沿用 DBeaver 导航树的分组。每个工作区文件按声明顺序显示文件夹，并按路径嵌套，包括空文件夹和旧版只记录了 `parent` 链接的条目。连接放在自己的 `folder` 路径所指的文件夹里，没有文件夹的连接留在顶层。每个分组标题都有自己的勾选框：点击会勾选该文件夹及其子文件夹内所有可导入的连接，再点一次只取消这些行；只有部分选中时显示横杠。已添加、无法映射以及被搜索过滤掉的行都不计入。箭头只折叠或展开分支，不改动已有勾选。
 

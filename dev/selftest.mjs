@@ -58,6 +58,33 @@ const sqliteFile = join(dbeaverHome, 'sample.db')
       }, null, '\t') + '\n',
     )
 }
+const dbeaverProjects = ['ORACLE', 'GaussDB', 'xxx1', 'xxx2']
+for (const project of dbeaverProjects) {
+  const projectWorkspace = join(dbeaverHome, 'workspace6', project, '.dbeaver')
+  const id = `${project.toLowerCase()}-project-sample`
+  await mkdir(projectWorkspace, { recursive: true })
+  await writeFile(
+    join(projectWorkspace, 'data-sources.json'),
+    JSON.stringify({
+      folders: {},
+      connections: {
+        [id]: {
+          id,
+          name: `${project} project sample`,
+          provider: 'postgresql',
+          driver: 'postgres-jdbc',
+          configuration: {
+            host: 'db.example',
+            port: '5432',
+            database: project.toLowerCase(),
+            user: 'fixture',
+            configurationType: 'MANUAL',
+          },
+        },
+      },
+    }, null, '\t') + '\n',
+  )
+}
 
 const host = createHost({ dir, dbeaverRoots: [dbeaverHome], config: { probeTimeoutMs: 5000 } })
 const server = createServer((req, res) => host.handle(req, res))
@@ -219,6 +246,22 @@ try {
     'dbeaver scan names the folder of each connection',
     all.find((entry) => entry.kind === 'sqlite')?.folder === 'team/prod',
     all.find((entry) => entry.kind === 'sqlite')?.folder,
+  )
+  const scannedFiles = (scan.body.sources || []).map((source) => source.file)
+  const projectFiles = dbeaverProjects.map((project) =>
+    join(dbeaverHome, 'workspace6', project, '.dbeaver', 'data-sources.json'),
+  )
+  check(
+    'dbeaver scan finds each project directly under its workspace directory',
+    projectFiles.every((file) => scannedFiles.includes(file)) &&
+      dbeaverProjects.every((project) => all.some((entry) => entry.id === `${project.toLowerCase()}-project-sample` && entry.importable === true)),
+    JSON.stringify(all.map((entry) => entry.id)),
+  )
+  check(
+    'dbeaver scan reads General once alongside the other projects',
+    scannedFiles.length === projectFiles.length + 1 &&
+      scannedFiles.filter((file) => file === join(dbeaverHome, 'workspace6', 'General', '.dbeaver', 'data-sources.json')).length === 1,
+    JSON.stringify(scannedFiles),
   )
 
   // A connection saved through the DBeaver driver dialog carries only the JDBC
