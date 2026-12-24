@@ -2732,6 +2732,7 @@
       if (name.includes('opengauss') || name.includes('gauss')) return 'gauss'
       if (name.includes('postgres') || name.includes('psql')) return 'postgres'
       if (name.includes('oracle')) return 'oracle'
+      if (name === 'dm' || name === 'dameng' || name.startsWith('dm8') || name.includes('dameng')) return 'dameng'
       if (name.includes('sqlite')) return 'sqlite'
       return null
     }
@@ -2759,6 +2760,7 @@
         if (restLower.startsWith('gaussdb://')) return fromUrl('gauss', rest.slice('gaussdb:'.length))
         if (restLower.startsWith('mysql://')) return fromUrl('mysql', rest.slice('mysql:'.length))
         if (restLower.startsWith('mariadb://')) return fromUrl('mysql', rest.slice('mariadb:'.length))
+        if (restLower.startsWith('dm://')) return fromUrl('dameng', rest.slice('dm:'.length))
         /* TDSQL and a few other vendor drivers put a flavour word between the
            database and the `//` (`jdbc:tdsql-mysql:direct://h1:1,h2:2/db`). The
            family, not that word, says which engine the URL addresses. */
@@ -2779,6 +2781,7 @@
         if (name === 'postgres' || name === 'postgresql' || name === 'psql') return fromUrl('postgres', body)
         if (name === 'opengauss' || name === 'gaussdb' || name === 'gauss') return fromUrl('gauss', body)
         if (name === 'mysql' || name === 'mariadb') return fromUrl('mysql', body)
+        if (name === 'dameng' || name === 'dm') return fromUrl('dameng', body)
         return { ok: false, code: 'scheme' }
       }
 
@@ -3070,6 +3073,10 @@
         if (config.sid && config.port) return `jdbc:oracle:thin:@${host}${port}:${config.sid}`
         return ''
       }
+      // Dameng addresses the instance by host:port only; the database path is optional.
+      if (draft.kind === 'dameng') {
+        return `dameng://${user}${host}${port}${config.database ? `/${config.database}` : ''}`
+      }
       // openGauss URLs carry the scheme the driver expects, and every node.
       if (draft.kind === 'gauss') {
         if (!config.database) return ''
@@ -3262,7 +3269,9 @@
         setError(null)
         const needsCredentials = draft.kind !== 'sqlite'
         const needsTarget =
-          draft.kind === 'oracle' ? !draft.config.serviceName.trim() && !draft.config.sid.trim() : !draft.config.database.trim()
+          draft.kind === 'oracle'
+            ? !draft.config.serviceName.trim() && !draft.config.sid.trim()
+            : draft.kind !== 'dameng' && !draft.config.database.trim()
         const incomplete = draft.kind === 'sqlite' ? !draft.config.file.trim() : !draft.config.host.trim() || needsTarget
         /* The paste box is a shortcut, not a second copy of the form. A draft
            whose structured fields already say where to connect has everything
@@ -3422,7 +3431,9 @@
         setError(null)
         setProbeResult(null)
         const needsTarget =
-          draft.kind === 'oracle' ? !String(draft.config.serviceName || '').trim() && !String(draft.config.sid || '').trim() : !String(draft.config.database || '').trim()
+          draft.kind === 'oracle'
+            ? !String(draft.config.serviceName || '').trim() && !String(draft.config.sid || '').trim()
+            : draft.kind !== 'dameng' && !String(draft.config.database || '').trim()
         const incomplete = draft.kind === 'sqlite' ? !String(draft.config.file || '').trim() : !String(draft.config.host || '').trim() || needsTarget
         if (incomplete) {
           setError(t('form.invalid'))
@@ -3824,6 +3835,7 @@ const KIND_BADGE = {
   gauss: { label: 'GS', color: '#00a3a3' },
   mysql: { label: 'MY', color: '#00758f' },
   oracle: { label: 'OR', color: '#c74634' },
+  dameng: { label: 'DM', color: '#b31b2c' },
   sqlite: { label: 'SQ', color: '#003b5c' },
 }
 

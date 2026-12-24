@@ -7,6 +7,8 @@
 
 English | [中文](README.zh.md)
 
+> **Personal fork.** This repository is [Cxquang/dsh-db-mcp](https://github.com/Cxquang/dsh-db-mcp), based on [halcyon6669/dsh-db-mcp](https://github.com/halcyon6669/dsh-db-mcp) 3.7.0 and adding **Dameng (DM8)** database support (see "Dameng (DM8)" below).
+
 A [DSH](https://github.com/deepseek-ai/deepseek-harness) plugin that hands your
 databases to the agent. Register a connection once, then just ask — the agent
 queries it through MCP tools and answers in the conversation.
@@ -120,7 +122,7 @@ package after an upgrade or an uninstall.
 | DSH | `>= 0.2.0-rc.2` (declared in `engines.dsh`) |
 | Node.js | the runtime DSH itself ships (24.x). The plugin only uses `node:sqlite` — available from **22.5** — for the in-process SQLite probe; if it is missing, the Python driver covers SQLite and the panel says so |
 | Python | **3.10 or newer** for the bundled server (`mcp`, `psycopg`, `oracledb` and `pydantic` all require 3.10+; tested on 3.13). The panel creates the venv; you only need an interpreter on `PATH` or set `pythonPath` in the plugin config |
-| Database drivers | installed by the panel into that venv: `mcp`, `psycopg[binary]`, `py-opengauss`, `PyMySQL`, `oracledb`, `cryptography`. SQLite needs nothing extra |
+| Database drivers | installed by the panel into that venv: `mcp`, `psycopg[binary]`, `py-opengauss`, `PyMySQL`, `oracledb`, `cryptography`. SQLite needs nothing extra; **Dameng DM8 needs the official `dmPython` driver installed separately** (see "Dameng (DM8)" below) |
 | OS | Windows, macOS or Linux. Venv paths (`.venv/Scripts/python.exe` vs `.venv/bin/python`) and the DBeaver workspace location are detected per platform |
 
 ## Run
@@ -152,6 +154,16 @@ Prefer to start from scratch? **New data source** takes one connection string
 (`postgresql://user:pw@host:5432/db`, a JDBC URL, an Oracle TNS descriptor or a
 `.db` path) and fills the form from it. A **Test** button next to **Save** logs in
 for real before you commit the source.
+
+### Dameng (DM8)
+
+This fork adds **Dameng DM8** support (`kind: "dameng"`, default port `5236`) alongside PostgreSQL, openGauss, MySQL/MariaDB, Oracle and SQLite.
+
+- **Install the driver first.** Dameng uses the official `dmPython` driver; it is not in the group of pip packages the panel installs automatically. Take the `dmPython` wheel matching the plugin's Python version and architecture from your Dameng installation media (CPython 3.12, 64-bit on this machine) and install it into the plugin venv: `~/.dsh/db-mcp/.venv/Scripts/python.exe -m pip install <path-to-dmPython.whl>` (`.venv/bin/python -m pip install …` with the `manylinux` wheel on Linux/macOS). Then **Runtime diagnostics** should list `dmPython`.
+- **Connection strings.** `dameng://user@host:port` is enough (the database name is optional — the driver addresses an instance); pin a schema in the form's **Schema** field or with `?schema=NAME`. `jdbc:dm://host:port?schema=NAME` and DBeaver import work too.
+- **Schema and metadata.** Without a pinned schema the login user's upper-cased name is used. Tables, columns, comments, indexes, row estimates and foreign keys come from the Oracle-style `ALL_TABLES` / `ALL_TAB_COLUMNS` / `ALL_CONSTRAINTS` dictionary views. Dameng's `ALL_OBJECTS` has no `oracle_maintained` column, so Dameng has its own catalogue queries instead of reusing Oracle's ownership filter.
+- **Queries and read-only.** Pagination uses `FETCH FIRST n ROWS ONLY`, plans use `EXPLAIN FOR <statement>`, and a read-only source rolls back then issues `SET TRANSACTION READ ONLY` before querying.
+- **Timeout note.** In `dmPython` 2.6.1 `connection_timeout` is a deadline for the whole session, not a login budget (every statement issued after that many seconds fails with `[CODE:-608]请求执行超时`), so the plugin does not pass it to the driver; the plugin's own connect-deadline wrapper still bounds the login.
 
 ## What the agent gets
 

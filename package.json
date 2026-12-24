@@ -1,7 +1,7 @@
 {
   "name": "dsh-db-mcp",
   "version": "3.7.0",
-  "description": "DSH plugin: import the connections DBeaver already knows (saved passwords included), query them through nine MCP tools across SQLite, PostgreSQL, MySQL, Oracle and openGauss - shared by every DSH profile and by any other MCP client, read-only by default, every call audited.",
+  "description": "DSH plugin: import the connections DBeaver already knows (saved passwords included), query them through nine MCP tools across SQLite, PostgreSQL, MySQL, Oracle, Dameng (DM8) and openGauss - shared by every DSH profile and by any other MCP client, read-only by default, every call audited.",
   "keywords": [
     "dsh",
     "dsh-plugin",
@@ -10,6 +10,7 @@
     "postgresql",
     "mysql",
     "oracle",
+    "dameng",
     "sqlite"
   ],
   "license": "Apache-2.0",
@@ -19,12 +20,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/halcyon6669/dsh-db-mcp.git"
+    "url": "git+https://github.com/Cxquang/dsh-db-mcp.git"
   },
   "bugs": {
-    "url": "https://github.com/halcyon6669/dsh-db-mcp/issues"
+    "url": "https://github.com/Cxquang/dsh-db-mcp/issues"
   },
-  "homepage": "https://github.com/halcyon6669/dsh-db-mcp#readme",
+  "homepage": "https://github.com/Cxquang/dsh-db-mcp#readme",
   "type": "module",
   "icon": "icon.svg",
   "bin": {

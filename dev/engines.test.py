@@ -146,6 +146,7 @@ CONFIG = {
     "gauss": {"schema": "public"},
     "mysql": {"database": "testdb"},
     "oracle": {"user": "TEST"},
+    "dameng": {"user": "TEST"},
 }
 
 
@@ -3420,6 +3421,163 @@ class ConnectAndStatementTimeouts(unittest.TestCase):
         finally:
             engines._connect_mysql = saved
             engines.forget_connect_cooldown()
+
+
+
+class DamengSupport(unittest.TestCase):
+    """Dameng (DM8) reuses Oracle's dictionary shapes without ORACLE_MAINTAINED.
+
+    Every case here runs against the stub connection only; the real driver is
+    never imported unless a test installs a fake into `sys.modules`.
+    """
+
+    def test_connect_uses_dmpython_and_never_passes_the_session_deadline(self):
+        import types
+
+        captured = {}
+
+        class FakeDmPython(types.ModuleType):
+            pass
+
+        module = FakeDmPython("dmPython")
+
+        def connect(**kwargs):
+            captured.update(kwargs)
+            connection = FakeConnection(RecordingCursor({}))
+            connection.close = lambda: None
+            return connection
+
+        module.connect = connect
+        saved = sys.modules.get("dmPython", "absent")
+        sys.modules["dmPython"] = module
+        try:
+            connection, close = engines._connect_dameng(
+                profile("dameng"),
+                {"host": "h", "port": 5236, "user": "GDJCJKPT"},
+                "pw",
+            )
+            close()
+        finally:
+            if saved == "absent":
+                sys.modules.pop("dmPython", None)
+            else:
+                sys.modules["dmPython"] = saved
+        self.assertEqual(captured["server"], "h")
+        self.assertEqual(captured["port"], 5236)
+        self.assertEqual(captured["user"], "GDJCJKPT")
+        self.assertEqual(captured["password"], "pw")
+        self.assertFalse(captured["autoCommit"])
+        self.assertNotIn("connection_timeout", captured)
+
+    def test_a_missing_driver_is_an_infrastructure_error(self):
+        saved = sys.modules.get("dmPython", "absent")
+        sys.modules["dmPython"] = None  # makes `import dmPython` raise ImportError
+        try:
+            with self.assertRaises(engines.DbError) as caught:
+                engines._connect_dameng(profile("dameng"), {"host": "h"}, "pw")
+        finally:
+            if saved == "absent":
+                sys.modules.pop("dmPython", None)
+            else:
+                sys.modules["dmPython"] = saved
+        self.assertEqual(caught.exception.code, "infra_error")
+        self.assertIn("dmPython", caught.exception.message)
+
+    def test_probe_reads_damengs_version_and_identity_views(self):
+        cursor = RecordingCursor(
+            {
+                "v$version": [("DM Database Server 64 V8",)],
+                "sys_context": [("DAMENG", "GDJCJKPT", "GDJCJKPT")],
+            }
+        )
+        identity = engines._probe_identity("dameng", FakeConnection(cursor), profile("dameng"))
+        self.assertEqual(
+            identity,
+            {"server": "DM Database Server 64 V8", "database": "DAMENG", "user": "GDJCJKPT", "schema": "GDJCJKPT"},
+        )
+        version_sql = [s for s in cursor.executed if "v$version" in s][0]
+        self.assertNotIn("rownum", version_sql, "Dameng's V$VERSION is read whole and filtered in Python")
+        self.assertTrue(cursor.executed[-1].endswith("from dual"))
+        message = engines._probe_message("dameng", identity)
+        self.assertIn("select 1 from dual", message)
+
+    def test_list_tables_filters_by_the_login_owner_without_oracle_maintained(self):
+        cursor = RecordingCursor(
+            {"all_tables": [("GDJCJKPT", "AA", "TABLE"), ("GDJCJKPT", "V_ORG", "VIEW")]}
+        )
+        result = engines.list_tables(
+            {**profile("dameng"), "config": {"user": "GDJCJKPT"}}, FakeConnection(cursor), None
+        )
+        self.assertEqual([t["name"] for t in result["tables"]], ["AA", "V_ORG"])
+        self.assertEqual(result["tables"][1]["type"], "view")
+        sql = cursor.executed[0]
+        self.assertIn("all_tables", sql)
+        self.assertIn("all_views", sql)
+        self.assertNotIn("oracle_maintained", sql)
+        self.assertNotIn("all_objects", sql)
+        self.assertEqual(cursor.binds[0], ["GDJCJKPT", "GDJCJKPT"])
+
+    def test_describe_table_formats_dameng_column_types_and_primary_key(self):
+        cursor = RoutingCursor(
+            {
+                "all_tab_columns": [
+                    ("PARTY_ID", "INT", None, 10, 0, "N", None),
+                    ("PARTY_NAME", "VARCHAR", 128, None, None, "Y", None),
+                    ("AMOUNT", "NUMBER", None, 12, 2, "Y", None),
+                ],
+                "constraint_type = 'P'": [("PARTY_ID",)],
+            }
+        )
+        result = engines.describe_table(
+            {**profile("dameng"), "config": {"user": "GDJCJKPT"}},
+            FakeConnection(cursor),
+            "PARTY",
+            "GDJCJKPT",
+            ask=False,
+        )
+        by_name = {c["name"]: c for c in result["columns"]}
+        self.assertEqual(by_name["PARTY_ID"]["type"], "INT")
+        self.assertFalse(by_name["PARTY_ID"]["nullable"])
+        self.assertEqual(by_name["PARTY_NAME"]["type"], "VARCHAR(128)")
+        self.assertEqual(by_name["AMOUNT"]["type"], "NUMBER(12,2)")
+        self.assertEqual([c["name"] for c in result["columns"] if c["primaryKey"]], ["PARTY_ID"])
+        for sql in cursor.executed:
+            self.assertNotIn("oracle_maintained", sql)
+            self.assertNotIn("all_objects", sql)
+
+    def test_relation_sql_for_dameng_avoids_oracle_only_catalogue_columns(self):
+        sql, takes_owner = engines._relations_sql("dameng")
+        self.assertTrue(takes_owner)
+        self.assertIn("all_constraints", sql)
+        self.assertNotIn("all_objects", sql)
+        self.assertNotIn("oracle_maintained", sql)
+        cursor = RecordingCursor(
+            {"all_constraints": [("GDJCJKPT", "T1", "C1", "GDJCJKPT", "T2", "ID", "FK1")]}
+        )
+        result = engines.list_relations(
+            {**profile("dameng"), "config": {"user": "GDJCJKPT"}},
+            FakeConnection(cursor),
+            "GDJCJKPT",
+            ask=False,
+        )
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["relations"][0]["table"], "T1")
+        self.assertEqual(result["relations"][0]["refTable"], "T2")
+        self.assertEqual(cursor.binds[0], ["GDJCJKPT"])
+
+    def test_timeout_marker_of_dmpython_is_recognised(self):
+        self.assertTrue(engines._is_timeout(Exception("[CODE:-608]请求执行超时")))
+        self.assertTrue(engines._is_timeout(Exception("request timed out")))
+
+    def test_read_only_dameng_session_starts_from_a_clean_transaction(self):
+        cursor = FakeCursor(rowcount=-1, description=[("n",)], rows=[(1,)])
+        connection = FakeConnection(cursor)
+        result = engines.execute_sql(profile("dameng", read_only=True), connection, "select 1 from dual", 10)
+        self.assertEqual(result["rowCount"], 1)
+        self.assertEqual(result["rows"], [[1]])
+        self.assertIn("SET TRANSACTION READ ONLY", cursor.executed)
+        self.assertEqual(connection.rollbacks, 2, "one rollback before the read-only switch, one after the read")
+        self.assertEqual(connection.commits, 0)
 
 
 if __name__ == "__main__":

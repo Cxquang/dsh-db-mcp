@@ -21,6 +21,19 @@ report of each version in more detail.
 
 ## [Unreleased]
 
+### Added
+- **Dameng DM8 support (`kind: "dameng"`).** Connections use the official
+  `dmPython` driver; the database name is optional and a schema defaults to the
+  upper-cased login user. `probe`, `list_tables`, `describe_table` (columns,
+  primary key, indexes, comments, row estimate, foreign keys), relation
+  discovery, `sample_rows`, `execute_sql` (with read-only transactions),
+  `explain_query` (`EXPLAIN FOR`) and tracing are wired through the Oracle-style
+  dictionary views, without `ORACLE_MAINTAINED` (absent on Dameng). The panel,
+  DBeaver import, JDBC URL parsing (`jdbc:dm://`) and connection-string parsing
+  (`dameng://`, `dm://`) understand the new kind. `dmPython` is detected in the
+  runtime diagnostics but is not added to the pip group the panel installs — it
+  ships with the Dameng client; see the README for installation.
+
 ## [3.7.0] - 2026-12-21
 
 ### Added

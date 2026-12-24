@@ -158,12 +158,13 @@ const HTTP_PORT_DEFAULT = 8765;
 const HTTP_PORT_MIN = 1024;
 const HTTP_PORT_MAX = 65535;
 
-const KINDS = ["sqlite", "postgres", "gauss", "mysql", "oracle"];
+const KINDS = ["sqlite", "postgres", "gauss", "mysql", "oracle", "dameng"];
 const DEFAULT_PORTS = {
   postgres: 5432,
   gauss: 5432,
   mysql: 3306,
   oracle: 1521,
+  dameng: 5236,
 };
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
@@ -759,7 +760,9 @@ function problemsOf(profile, secret) {
           "Oracle needs a service name or a SID.",
           "serviceName",
         );
-    } else if (!trimmed(config.database)) {
+    } else if (kind !== "dameng" && !trimmed(config.database)) {
+      // Dameng picks the schema from the login user by default; a database
+      // name is optional (the driver does not address an instance by one).
       add("error", "database.missing", "No database is set.", "database");
     }
   }
@@ -1174,7 +1177,7 @@ function normalizeInput(input, existing) {
     if (kind === "oracle" && !config.serviceName && !config.sid) {
       return { error: "oracle requires config.serviceName or config.sid" };
     }
-    if (kind !== "oracle" && !config.database)
+    if (kind !== "oracle" && kind !== "dameng" && !config.database)
       return { error: `${kind} requires config.database` };
     delete config.file;
   }
@@ -1738,6 +1741,8 @@ function mapDBeaverProvider(provider, driver) {
   if (p.includes("postgres")) return "postgres";
   if (p.includes("mysql") || p.includes("mariadb")) return "mysql";
   if (p.includes("oracle")) return "oracle";
+  if (p.includes("dameng") || p.includes("dm.jdbc") || /(^|[^a-z0-9])dm([^a-z0-9]|$)/.test(p))
+    return "dameng";
   return null;
 }
 
@@ -2011,12 +2016,12 @@ function mapDBeaverConnection(connection) {
       : fromUrl && fromUrl.host,
     trimmed(cfg.host),
   );
-  const database = pick(fromUrl && fromUrl.database, trimmed(cfg.database));
+  const database = pick(fromUrl && fromUrl.database, trimmed(cfg.database)) || "";
   const user = pick(fromUrl && fromUrl.user, trimmed(cfg.user));
   const port =
     Number(pick(fromUrl && fromUrl.port, Number(cfg.port)) || 0) ||
     DEFAULT_PORTS[kind];
-  if (!host || !database) {
+  if (!host || (kind !== "dameng" && !database)) {
     const seen = [
       `host=${host || "?"}`,
       `database=${database || "?"}`,
@@ -2032,7 +2037,8 @@ function mapDBeaverConnection(connection) {
     port,
     database,
     user,
-    schema: trimmed(cfg.schema),
+    // Dameng URLs carry the schema as `?schema=…` (DM JDBC) rather than a path.
+    schema: trimmed(cfg.schema) || urlParam(fromUrl, "schema") || urlParam(fromUrl, "currentSchema") || "",
     sslMode: urlSslMode(fromUrl, cfg.sslMode),
   };
   // A MySQL-family URL carries its charset in the query (`characterEncoding`,
@@ -4332,7 +4338,7 @@ export function createHost(options = {}) {
       const script = [
         "import importlib.metadata as m",
         "out = []",
-        "for name in ['mcp', 'psycopg', 'py-opengauss', 'PyMySQL', 'oracledb', 'cryptography']:",
+        "for name in ['mcp', 'psycopg', 'py-opengauss', 'PyMySQL', 'oracledb', 'dmPython', 'cryptography']:",
         "    try:",
         "        out.append(name + '=' + m.version(name))",
         "    except Exception:",

@@ -69,14 +69,14 @@ window.__ModuleLoader__.load({
     /* Where the online documentation lives. The repository README is the index
        every other page hangs off, so the button opens it and nothing else: a
        link per docs/*.md file would need this list kept in step with the files. */
-    const DOCS_BASE = 'https://github.com/halcyon6669/dsh-db-mcp/blob/main/'
+    const DOCS_BASE = 'https://github.com/Cxquang/dsh-db-mcp/blob/main/'
     /** The README in the reader's language; 'zh-CN' and 'zh-TW' both take the Chinese one. */
     function docsUrl(localeId) {
       const tag = String(localeId || '').trim().toLowerCase()
       return `${DOCS_BASE}${tag.startsWith('zh') ? 'README.zh.md' : 'README.md'}`
     }
-    const KINDS = ['sqlite', 'postgres', 'gauss', 'mysql', 'oracle']
-    const DEFAULT_PORTS = { postgres: '5432', gauss: '5432', mysql: '3306', oracle: '1521' }
+    const KINDS = ['sqlite', 'postgres', 'gauss', 'mysql', 'oracle', 'dameng']
+    const DEFAULT_PORTS = { postgres: '5432', gauss: '5432', mysql: '3306', oracle: '1521', dameng: '5236' }
 
     /** Set by apply(); bind() reads the active locale at call time, so only the
      *  re-render subscription has to live on the component side. */

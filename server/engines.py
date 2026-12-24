@@ -89,6 +89,8 @@ MYSQL_READ_SETTINGS = (
 # driver differs: openGauss servers answer SASL with SHA256, which libpq-based
 # drivers (psycopg) cannot negotiate.
 PG_LIKE = ("postgres", "gauss")
+# Dameng follows Oracle's identifier rules and exposes Oracle-style dictionary views.
+ORACLE_LIKE = ("oracle", "dameng")
 
 # How many tables one listing carries before it says `truncated`. A catalogue is
 # not a result set: the reply is a menu, and 500 entries already fill it.
@@ -386,7 +388,7 @@ def statements_of(sql: str, kind: str | None = None) -> list[str]:
     """
     text = sql or ""
     head = writes.keyword(text)
-    if kind == "oracle" and head in ("begin", "declare"):
+    if kind in ORACLE_LIKE and head in ("begin", "declare"):
         return [text.strip()] if text.strip() else []
     return writes.statements(text)
 
@@ -480,9 +482,9 @@ def _quote(kind: str, name: str) -> str:
     text = str(name)
     if kind == "mysql":
         return "`" + text.replace("`", "``") + "`"
-    if kind == "oracle":
-        # Oracle folds unquoted identifiers to upper case; quoting a lower-case
-        # name would look for a table that was never created that way.
+    if kind in ORACLE_LIKE:
+        # Oracle and Dameng fold unquoted identifiers to upper case; quoting a
+        # lower-case name would look for a table that was never created that way.
         return '"' + text.upper().replace('"', '""') + '"'
     return '"' + text.replace('"', '""') + '"'
 
@@ -504,10 +506,10 @@ def _quote_exact(kind: str, name: str) -> str:
 def qualified(profile: dict, table: str, exact: bool = False, schema: str | None = None) -> str:
     kind = profile.get("kind")
     owner = schema or (profile.get("config") or {}).get("schema") or None
-    if kind == "oracle":
+    if kind in ORACLE_LIKE:
         owner = (owner or (profile.get("config") or {}).get("user") or "").upper() or None
     quote = _quote_exact if exact else _quote
-    if owner and kind in ("postgres", "gauss", "oracle", "mysql"):
+    if owner and kind in ("postgres", "gauss", "oracle", "dameng", "mysql"):
         return f"{_quote(kind, owner)}.{quote(kind, table)}"
     return quote(kind, table)
 
@@ -703,8 +705,8 @@ def scan_schema(profile: dict, connection, schema: str | None) -> str | None:
         return chosen
     if kind == "sqlite":
         return None
-    if kind == "oracle":
-        # Oracle has no schema list to offer: the owner is the user.
+    if kind in ORACLE_LIKE:
+        # Oracle/Dameng have no schema list to offer here: the owner is the user.
         return None
     if kind == "mysql":
         database = config.get("database")
@@ -758,7 +760,7 @@ def user_schemas(profile: dict, connection) -> list[str]:
 
 
 def _limit_clause(kind: str, limit: int) -> str:
-    if kind == "oracle":
+    if kind in ORACLE_LIKE:
         return f" FETCH FIRST {int(limit)} ROWS ONLY"
     return f" LIMIT {int(limit)}"
 
@@ -1113,6 +1115,10 @@ def connect(profile: dict, password: str | None, timeout_ms: int | None = None):
         result = _with_connect_deadline(
             lambda: _connect_oracle(profile, config, password, seconds), seconds, datasource
         )
+    elif kind == "dameng":
+        result = _with_connect_deadline(
+            lambda: _connect_dameng(profile, config, password, seconds), seconds, datasource
+        )
     else:
         raise DbError("user_error", f"unsupported datasource kind: {kind}")
     # It answered, so any window that was open on it is over.
@@ -1184,6 +1190,7 @@ TIMEOUT_MARKERS = (
     "max_statement_time",
     "ora-01013",
     "ora-12170",
+    "请求执行超时",  # Dameng: [CODE:-608] — the only wording the driver gives
 )
 
 # A DSN echoed into an error message. py_opengauss appends the whole connection
@@ -2025,6 +2032,42 @@ def _connect_oracle(profile: dict, config: dict, password: str | None, connect_s
     return connection, connection.close
 
 
+def _connect_dameng(profile: dict, config: dict, password: str | None, connect_seconds: int = 10):
+    """Open a Dameng (DM8) connection with the official dmPython driver.
+
+    dmPython ships with the Dameng server/client installation rather than being
+    a transitive pip dependency, so a missing driver is an infrastructure
+    error, not a bad password. It exposes no per-statement timeout knob.
+
+    `connection_timeout` is deliberately NOT passed to dmPython.connect: on
+    DM8/dmPython 2.6.1 it is not a login budget but a deadline for the whole
+    session, so every statement issued more than N seconds after connecting
+    fails with [CODE:-608]请求执行超时. The connect budget is enforced by
+    `_with_connect_deadline` around the call instead.
+    """
+    try:
+        import dmPython
+    except ImportError as error:  # pragma: no cover - environment problem
+        raise DbError(
+            "infra_error",
+            f"dmPython is not installed: {error}",
+            "install the Dameng driver (dmPython) into the plugin's Python environment, then retry",
+        )
+    host = config.get("host") or "localhost"
+    port = int(config.get("port") or 5236)
+    try:
+        connection = dmPython.connect(
+            server=host,
+            port=port,
+            user=config.get("user") or "",
+            password=password or "",
+            autoCommit=False,
+        )
+    except Exception as error:  # noqa: BLE001 - driver specific exception types
+        raise DbError("db_error", f"Dameng connection failed: {error}", _connect_failure_hint(error, connect_seconds))
+    return connection, connection.close
+
+
 # --------------------------------------------------------------------------- #
 # connection probe (used by the panel's Test button)
 
@@ -2062,16 +2105,22 @@ def _probe_identity(kind: str, connection, profile: dict) -> dict:
         row = _fetch(kind, connection, "select database(), current_user()")
         database, user = row if row else (None, None)
         return {"server": f"MySQL {version}".strip(), "database": database, "user": user}
-    # oracle
-    banner = "Oracle"
+    # oracle / dameng
+    is_dameng = kind == "dameng"
+    default_banner = "Dameng" if is_dameng else "Oracle"
+    banner = default_banner
     try:
-        row = _fetch(kind, connection, "select banner from v$version where rownum = 1")
+        row = _fetch(
+            kind,
+            connection,
+            "select banner from v$version" if is_dameng else "select banner from v$version where rownum = 1",
+        )
         if row and row[0]:
             banner = str(row[0]).split("\n")[0].split(" - ")[0].strip()
     except DbError:
         raise
     except Exception:  # noqa: BLE001 - v$version is not always readable
-        banner = "Oracle"
+        banner = default_banner
     row = _fetch(
         kind,
         connection,
@@ -2096,6 +2145,7 @@ def _probe_message(kind: str, identity: dict) -> str:
         "mysql": "select version()",
         "gauss": "select version()",
         "oracle": "select 1 from dual",
+        "dameng": "select 1 from dual",
     }[kind]
     parts.append(f"{example} ok")
     return " · ".join(parts)
@@ -2119,7 +2169,7 @@ def probe(profile: dict, password: str | None, manual: bool = False) -> dict:
     connection, close = connect(profile, password)
     try:
         identity = _probe_identity(kind, connection, profile)
-        _fetch(kind, connection, "select 1 from dual" if kind == "oracle" else "select 1")
+        _fetch(kind, connection, "select 1 from dual" if kind in ORACLE_LIKE else "select 1")
     finally:
         close()
     latency = int((time.perf_counter() - started) * 1000)
@@ -2190,6 +2240,28 @@ def list_tables(
                     "order by table_schema, table_name"
                 )
             rows = [[name, "view" if "VIEW" in str(kind_of).upper() else "table", owner] for owner, name, kind_of in cursor.fetchall()]
+        elif kind == "dameng":
+            # Dameng keeps Oracle-style data dictionary views, but ALL_OBJECTS
+            # has no `oracle_maintained` column here, so the Oracle listing
+            # below cannot be reused. As with Oracle an unquoted owner is folded
+            # to upper case; default to the login schema when none is pinned.
+            owner = (effective or config.get("schema") or config.get("user") or "").upper() or None
+            if owner:
+                cursor.execute(
+                    "select owner, table_name, 'TABLE' from all_tables where owner = :1 "
+                    "union all select owner, view_name, 'VIEW' from all_views where owner = :2 "
+                    "order by 1, 2",
+                    [owner, owner],
+                )
+            else:
+                cursor.execute(
+                    "select owner, table_name, 'TABLE' from all_tables "
+                    "union all select owner, view_name, 'VIEW' from all_views "
+                    "order by 1, 2",
+                    [],
+                )
+            rows = [[name, "view" if kind_of == "VIEW" else "table", owner_name] for owner_name, name, kind_of in cursor.fetchall()]
+            effective = effective or owner
         elif kind == "oracle":
             pinned = bool(effective)
             owner = (effective or "").upper() or None
@@ -2549,7 +2621,7 @@ def _describe_extras(kind: str, cursor, table: str, owner: str | None) -> dict:
             ("indexes", lambda: _mysql_indexes(cursor, table, owner)),
             ("rowEstimate", lambda: _mysql_row_estimate(cursor, table, owner)),
         )
-    elif kind == "oracle":
+    elif kind in ORACLE_LIKE:
         pairs = (
             ("indexes", lambda: _oracle_indexes(cursor, table, owner)),
             ("rowEstimate", lambda: _oracle_row_estimate(cursor, table, owner)),
@@ -2569,7 +2641,7 @@ def _describe_comments(kind: str, cursor, table: str, owner: str | None) -> tupl
             return _pg_comments(cursor, table, owner or "public")
         if kind == "mysql":
             return _mysql_comments(cursor, table, owner)
-        if kind == "oracle":
+        if kind in ORACLE_LIKE:
             return _oracle_comments(cursor, table, owner)
     except Exception:  # noqa: BLE001 - comments are a nicety, not a requirement
         pass
@@ -2693,6 +2765,43 @@ def describe_table(profile: dict, connection, table: str, schema: str | None,
             primary = [row[0] for row in cursor.fetchall()]
             for column in columns:
                 column["primaryKey"] = column["name"] in primary
+        elif kind == "dameng":
+            owner = (effective or config.get("schema") or config.get("user") or "").upper() or None
+            # Dameng folds unquoted identifiers to upper case like Oracle and
+            # exposes the same ALL_* dictionary views. Resolve the stored
+            # spelling through the catalogue before reading the column list.
+            resolved = _oracle_catalog_name(cursor, owner, table)
+            cursor.execute(
+                "select column_name, data_type, data_length, data_precision, data_scale, nullable, data_default "
+                "from all_tab_columns where owner = :1 and table_name = :2 order by column_id",
+                [owner, resolved],
+            )
+            for name, data_type, length, precision, scale, nullable, default in cursor.fetchall():
+                type_name = data_type
+                if data_type in ("VARCHAR2", "VARCHAR", "CHAR", "NVARCHAR2", "NVARCHAR") and length:
+                    type_name = f"{data_type}({length})"
+                elif data_type in ("NUMBER", "NUMERIC", "DECIMAL") and precision:
+                    type_name = f"{data_type}({precision},{scale or 0})"
+                columns.append(
+                    {
+                        "name": name,
+                        "type": type_name,
+                        "nullable": str(nullable).upper() == "Y",
+                        "default": str(default).strip() if default is not None and str(default).strip() else None,
+                        "primaryKey": False,
+                    }
+                )
+            cursor.execute(
+                "select cc.column_name from all_constraints c join all_cons_columns cc "
+                "  on c.owner = cc.owner and c.constraint_name = cc.constraint_name "
+                "where c.constraint_type = 'P' and c.owner = :1 and c.table_name = :2 order by cc.position",
+                [owner, resolved],
+            )
+            primary = [row[0] for row in cursor.fetchall()]
+            for column in columns:
+                column["primaryKey"] = column["name"] in primary
+            table = resolved
+            effective = effective or owner
         elif kind == "oracle":
             owner = (effective or config.get("user") or "").upper() or None
             # Ask the catalog which spelling it stores: an unquoted table is
@@ -2848,6 +2957,21 @@ def _relations_sql(kind: str) -> tuple[str, bool]:
             "order by table_name, constraint_name, ordinal_position",
             True,
         )
+    if kind == "dameng":
+        # Same dictionary views as Oracle, but Dameng's ALL_OBJECTS carries no
+        # `oracle_maintained` flag, so there is no catalogue-ownership filter.
+        return (
+            "select c.owner, c.table_name, cc.column_name, "
+            "c.r_owner, rc.table_name, rcc.column_name, c.constraint_name "
+            "from all_constraints c "
+            "join all_cons_columns cc on cc.owner = c.owner and cc.constraint_name = c.constraint_name "
+            "join all_constraints rc on rc.owner = c.r_owner and rc.constraint_name = c.r_constraint_name "
+            "join all_cons_columns rcc on rcc.owner = rc.owner and rcc.constraint_name = rc.constraint_name "
+            "  and rcc.position = cc.position "
+            "where c.constraint_type = 'R' and c.owner = :1 "
+            "order by c.table_name, c.constraint_name, cc.position",
+            True,
+        )
     if kind == "oracle":
         # `all_constraints` covers Oracle's own catalogue tables too, and those
         # carry dozens of internal foreign keys. Join `all_objects` to keep only
@@ -2889,7 +3013,7 @@ def list_relations(profile: dict, connection, schema: str | None, limit: int = 5
     else:
         effective = schema or config.get("schema") or None
     owner = effective or (config.get("database") if kind == "mysql" else "public")
-    if kind == "oracle":
+    if kind in ORACLE_LIKE:
         owner = (effective or config.get("user") or "").upper() or None
     relations: list[dict] = []
     cursor = connection.cursor()
@@ -3131,7 +3255,7 @@ def fetch_matching(
     if not wanted:
         return {"columns": [], "rows": [], "truncated": False, "sql": "", "binds": []}
     table, schema = split_qualified(table, schema)
-    if kind == "oracle":
+    if kind in ORACLE_LIKE:
         tokens = [f":{index + 1}" for index in range(len(wanted))]
     elif kind == "sqlite":
         tokens = ["?"] * len(wanted)
@@ -3393,7 +3517,7 @@ def weak_candidates(
     if not wanted:
         return {"columns": [], "rows": [], "truncated": False, "sql": "", "binds": []}
     table, schema = split_qualified(table, schema)
-    if kind == "oracle":
+    if kind in ORACLE_LIKE:
         tokens = [f":{index + 1}" for index in range(len(wanted))]
     elif kind == "sqlite":
         tokens = ["?"] * len(wanted)
@@ -3428,7 +3552,7 @@ def weak_candidates(
             binds.extend([low, high])
     if not pieces or not binds:
         return {"columns": [], "rows": [], "truncated": False, "sql": "", "binds": []}
-    if kind == "oracle" and op in ("same_day", "within_minutes"):
+    if kind in ORACLE_LIKE and op in ("same_day", "within_minutes"):
         # Oracle does implicit string -> TIMESTAMP conversion using NLS_DATE_FORMAT
         # (usually DD-MON-YY), so an ISO string bind raises ORA-01843. Bind real
         # datetime objects instead; the rules below only build ISO strings here,
@@ -3446,7 +3570,7 @@ def weak_candidates(
     # Pieces use ? internally. SQLite keeps it; PG/MySQL use %s; Oracle needs
     # positional :N tokens so each bind is numbered in statement order.
     where = " or ".join(pieces)
-    if kind == "oracle":
+    if kind in ORACLE_LIKE:
         seat = iter(f":{index + 1}" for index in range(len(binds)))
         where = "".join(next(seat) if ch == "?" else ch for ch in where)
     elif kind != "sqlite":
@@ -3517,8 +3641,8 @@ def table_ddl(profile: dict, connection, table: str, schema: str | None = None) 
     # `describe_table` resolves the spelling Oracle actually stores; quote that,
     # not the argument, or a quoted lower-case table comes back upper-cased.
     resolved = info.get("table") or table
-    quote = _quote_exact if kind == "oracle" else _quote
-    if effective and kind in ("postgres", "gauss", "oracle", "mysql"):
+    quote = _quote_exact if kind in ORACLE_LIKE else _quote
+    if effective and kind in ("postgres", "gauss", "oracle", "dameng", "mysql"):
         target = f"{_quote(kind, effective)}.{quote(kind, resolved)}"
     else:
         target = quote(kind, resolved)
@@ -3589,8 +3713,12 @@ def execute_sql(profile: dict, connection, sql: str, max_rows: int, full_text: b
     cursor = _read_cursor(connection, kind, is_write, statement)
     affected = None
     try:
-        if kind == "oracle" and profile.get("readOnly"):
+        if kind in ORACLE_LIKE and profile.get("readOnly"):
             try:
+                if kind == "dameng":
+                    # Dameng refuses SET TRANSACTION while a transaction is
+                    # already open (-6510); start from a clean boundary.
+                    connection.rollback()
                 cursor.execute("SET TRANSACTION READ ONLY")
             except Exception:  # noqa: BLE001 - not every session allows the switch
                 pass
@@ -3655,7 +3783,7 @@ def sample_rows(profile: dict, connection, table: str, limit: int, schema: str |
     kind = profile.get("kind")
     table, schema = split_qualified(table, schema)
     owner = schema
-    if kind == "oracle":
+    if kind in ORACLE_LIKE:
         # Resolve the spelling the catalog stores before quoting: `_quote` folds
         # to upper case, which misses a table created with a quoted lower-case name.
         owner = ((schema or (profile.get("config") or {}).get("schema") or (profile.get("config") or {}).get("user") or "") or "").upper() or None
@@ -3689,6 +3817,12 @@ def explain_query(profile: dict, connection, sql: str) -> dict:
             plan = "\n".join(str(row[0]) for row in cursor.fetchall())
         elif kind == "mysql":
             cursor.execute(f"EXPLAIN {statement}")
+            header = [str(description[0]) for description in (cursor.description or [])]
+            plan = "\n".join(" | ".join(f"{key}={value}" for key, value in zip(header, row)) for row in cursor.fetchall())
+        elif kind == "dameng":
+            # Dameng has no DBMS_XPLAN; `EXPLAIN FOR` returns the plan rows
+            # directly, with the same header=value layout as MySQL's EXPLAIN.
+            cursor.execute(f"EXPLAIN FOR {statement}")
             header = [str(description[0]) for description in (cursor.description or [])]
             plan = "\n".join(" | ".join(f"{key}={value}" for key, value in zip(header, row)) for row in cursor.fetchall())
         elif kind == "oracle":

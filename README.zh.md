@@ -7,6 +7,8 @@
 
 [English](README.md) | 中文
 
+> **个人维护分支。** 这个仓库是 [Cxquang/dsh-db-mcp](https://github.com/Cxquang/dsh-db-mcp)，基于 [halcyon6669/dsh-db-mcp](https://github.com/halcyon6669/dsh-db-mcp) 3.7.0，新增了**达梦 DM8** 数据库支持（见下文「达梦数据库（DM8）」）。
+
 一个 [DSH](https://github.com/deepseek-ai/deepseek-harness) 插件，把你的数据库直接交给智能体。连接只需登记一次，之后直接提问——它在对话里调用 MCP 工具查库，再把答案带回来。
 
 **最省事的那条路，就是你原本已经走过的那条：** 把 DBeaver 里已有的连接导进来，连保存过的口令一起，一个字都不用重打。
@@ -72,7 +74,7 @@ dsh-db-mcp client-config cursor        # 写 ~/.cursor/mcp.json，保留它原�
 | DSH | `>= 0.2.0-rc.2`（写在 `engines.dsh` 里） |
 | Node.js | 用 DSH 自带的运行时（24.x）。插件只在**进程内 SQLite 探测**里用到 `node:sqlite`（需 **22.5+**）；拿不到就改用 Python 驱动，面板会如实说明 |
 | Python | 自带服务需要 **3.10 及以上**（`mcp`、`psycopg`、`oracledb`、`pydantic` 都要求 3.10+；实测 3.13）。venv 由面板创建，你只需要 `PATH` 里有一个解释器，或在插件配置里指定 `pythonPath` |
-| 数据库驱动 | 由面板装进那个 venv：`mcp`、`psycopg[binary]`、`py-opengauss`、`PyMySQL`、`oracledb`、`cryptography`。SQLite 不需要额外驱动 |
+| 数据库驱动 | 由面板装进那个 venv：`mcp`、`psycopg[binary]`、`py-opengauss`、`PyMySQL`、`oracledb`、`cryptography`。SQLite 不需要额外驱动；**达梦 DM8 需要另装官方 `dmPython`**（见下文「达梦数据库（DM8）」） |
 | 系统 | Windows / macOS / Linux。venv 路径（`.venv/Scripts/python.exe` 与 `.venv/bin/python`）和 DBeaver 工作区位置都按平台自动探测 |
 
 ## 运行
@@ -94,6 +96,16 @@ dsh plugin --profile web add dsh-db-mcp       # Web 端
 如果某条连接在 DBeaver 里没保存口令，卡片会显示**无密码**；打开该数据源补一次即可——口令只写进 `secrets.json`，不会再回到页面上。
 
 想从零开始也行：**新建数据源**里粘一条连接串（`postgresql://user:pw@host:5432/db`、JDBC URL、Oracle TNS 描述符或 `.db` 路径），表单会自动填好；保存旁边的**测试**按钮会先真的登录一次，再让你保存。
+
+### 达梦数据库（DM8）
+
+这个分支在 PostgreSQL、openGauss、MySQL/MariaDB、Oracle、SQLite 之外新增了对**达梦 DM8** 的支持（类型 `dameng`，默认端口 `5236`）。
+
+- **驱动要先装好。** 达梦用的是官方 `dmPython` 驱动，它不在面板自动安装的那组 pip 包里，也不随普通 pip 环境预装。请从达梦的安装介质或客户端目录里取出与插件 Python 版本、位数匹配的 `dmPython` 轮子（本机为 CPython 3.12、64 位 Windows），安装到插件的 venv 里：`~/.dsh/db-mcp/.venv/Scripts/python.exe -m pip install <dmPython 的 .whl 路径>`（Linux/macOS 对应 `.venv/bin/python -m pip install …`，取 `manylinux` 轮子）。装完在 **运行时诊断** 里确认能看到 `dmPython`。
+- **连接串。** `dameng://用户@主机:端口` 即可（库名可省，驱动按实例寻址）；要固定模式就填表单里的「模式」，或写 `?schema=模式名`。也支持 `jdbc:dm://主机:端口?schema=模式名` 与从 DBeaver 导入。
+- **模式与元数据。** 未指定模式时默认取登录用户的大写名。表、列、注释、索引、行数估计、外键都从 `ALL_TABLES` / `ALL_TAB_COLUMNS` / `ALL_CONSTRAINTS` 等 Oracle 风格的字典视图读取；达梦的 `ALL_OBJECTS` 没有 `oracle_maintained` 列，因此达梦走单独的查询分支，不复用 Oracle 的目录过滤。
+- **查询与只读。** 分页用 `FETCH FIRST n ROWS ONLY`，执行计划用 `EXPLAIN FOR <语句>`；只读数据源的查询会先 `ROLLBACK` 再 `SET TRANSACTION READ ONLY`。
+- **超时说明。** `dmPython` 2.6.1 的 `connection_timeout` 是整个会话的截止时间而不是登录预算（连接后过了这个秒数，后面每条语句都报 `[CODE:-608]请求执行超时`），所以本插件不向驱动传它，连接预算交给插件自己的连接超时机制。
 
 ## 智能体拿到的工具
 

@@ -73,14 +73,14 @@ window.__ModuleLoader__.load({
     /* Where the online documentation lives. The repository README is the index
        every other page hangs off, so the button opens it and nothing else: a
        link per docs/*.md file would need this list kept in step with the files. */
-    const DOCS_BASE = 'https://github.com/halcyon6669/dsh-db-mcp/blob/main/'
+    const DOCS_BASE = 'https://github.com/Cxquang/dsh-db-mcp/blob/main/'
     /** The README in the reader's language; 'zh-CN' and 'zh-TW' both take the Chinese one. */
     function docsUrl(localeId) {
       const tag = String(localeId || '').trim().toLowerCase()
       return `${DOCS_BASE}${tag.startsWith('zh') ? 'README.zh.md' : 'README.md'}`
     }
-    const KINDS = ['sqlite', 'postgres', 'gauss', 'mysql', 'oracle']
-    const DEFAULT_PORTS = { postgres: '5432', gauss: '5432', mysql: '3306', oracle: '1521' }
+    const KINDS = ['sqlite', 'postgres', 'gauss', 'mysql', 'oracle', 'dameng']
+    const DEFAULT_PORTS = { postgres: '5432', gauss: '5432', mysql: '3306', oracle: '1521', dameng: '5236' }
 
     /** Set by apply(); bind() reads the active locale at call time, so only the
      *  re-render subscription has to live on the component side. */
@@ -239,7 +239,7 @@ window.__ModuleLoader__.load({
         'form.pastePlaceholder': 'postgresql://user:pass@localhost:5432/app',
         'form.parseOk': 'recognized',
         'form.parseBad': 'not recognized',
-        'form.parseBadScheme': 'not recognized — unsupported engine (PostgreSQL, GaussDB/openGauss, MySQL/MariaDB, Oracle and SQLite only)',
+        'form.parseBadScheme': 'not recognized — unsupported engine (PostgreSQL, GaussDB/openGauss, MySQL/MariaDB, Oracle, Dameng and SQLite only)',
         'form.parseBadJdbc': 'not recognized — unsupported JDBC driver',
         'form.optional': 'optional',
         'form.sidHint': 'only for the old SID style; wins over the service name when filled',
@@ -252,7 +252,7 @@ window.__ModuleLoader__.load({
         'form.database': 'Database',
         'form.user': 'User',
         'form.schema': 'Default schema',
-        'form.schemaHint': "Empty uses the connection user's own schema.",
+        'form.schemaHint': "Empty uses the connection user's own schema (the Oracle/Dameng owner is the user).",
         'form.charset': 'Charset',
         'form.sslMode': 'SSL mode',
         'form.serviceName': 'Service name',
@@ -1155,7 +1155,7 @@ window.__ModuleLoader__.load({
         'form.pastePlaceholder': 'postgresql://用户:密码@localhost:5432/库名',
         'form.parseOk': '已识别',
         'form.parseBad': '无法识别',
-        'form.parseBadScheme': '无法识别——不支持这类数据库（仅支持 PostgreSQL、GaussDB/openGauss、MySQL/MariaDB、Oracle、SQLite）',
+        'form.parseBadScheme': '无法识别——不支持这类数据库（仅支持 PostgreSQL、GaussDB/openGauss、MySQL/MariaDB、Oracle、达梦、SQLite）',
         'form.parseBadJdbc': '无法识别——不支持这个 JDBC 驱动',
         'form.optional': '可选',
         'form.sidHint': '仅老式 SID 连接需要；填了会优先用 SID',
@@ -1168,7 +1168,7 @@ window.__ModuleLoader__.load({
         'form.database': '数据库',
         'form.user': '用户',
         'form.schema': '默认模式',
-        'form.schemaHint': '不填则用连接用户自己的模式（Oracle 里模式就是用户）',
+        'form.schemaHint': '不填则用连接用户自己的模式（Oracle / 达梦里模式就是用户）',
         'form.charset': '字符集',
         'form.sslMode': 'SSL 模式',
         'form.serviceName': '服务名',
@@ -8559,6 +8559,7 @@ window.__ModuleLoader__.load({
       if (name.includes('opengauss') || name.includes('gauss')) return 'gauss'
       if (name.includes('postgres') || name.includes('psql')) return 'postgres'
       if (name.includes('oracle')) return 'oracle'
+      if (name === 'dm' || name === 'dameng' || name.startsWith('dm8') || name.includes('dameng')) return 'dameng'
       if (name.includes('sqlite')) return 'sqlite'
       return null
     }
@@ -8586,6 +8587,7 @@ window.__ModuleLoader__.load({
         if (restLower.startsWith('gaussdb://')) return fromUrl('gauss', rest.slice('gaussdb:'.length))
         if (restLower.startsWith('mysql://')) return fromUrl('mysql', rest.slice('mysql:'.length))
         if (restLower.startsWith('mariadb://')) return fromUrl('mysql', rest.slice('mariadb:'.length))
+        if (restLower.startsWith('dm://')) return fromUrl('dameng', rest.slice('dm:'.length))
         /* TDSQL and a few other vendor drivers put a flavour word between the
            database and the `//` (`jdbc:tdsql-mysql:direct://h1:1,h2:2/db`). The
            family, not that word, says which engine the URL addresses. */
@@ -8606,6 +8608,7 @@ window.__ModuleLoader__.load({
         if (name === 'postgres' || name === 'postgresql' || name === 'psql') return fromUrl('postgres', body)
         if (name === 'opengauss' || name === 'gaussdb' || name === 'gauss') return fromUrl('gauss', body)
         if (name === 'mysql' || name === 'mariadb') return fromUrl('mysql', body)
+        if (name === 'dameng' || name === 'dm') return fromUrl('dameng', body)
         return { ok: false, code: 'scheme' }
       }
 
@@ -8897,6 +8900,10 @@ window.__ModuleLoader__.load({
         if (config.sid && config.port) return `jdbc:oracle:thin:@${host}${port}:${config.sid}`
         return ''
       }
+      // Dameng addresses the instance by host:port only; the database path is optional.
+      if (draft.kind === 'dameng') {
+        return `dameng://${user}${host}${port}${config.database ? `/${config.database}` : ''}`
+      }
       // openGauss URLs carry the scheme the driver expects, and every node.
       if (draft.kind === 'gauss') {
         if (!config.database) return ''
@@ -9089,7 +9096,9 @@ window.__ModuleLoader__.load({
         setError(null)
         const needsCredentials = draft.kind !== 'sqlite'
         const needsTarget =
-          draft.kind === 'oracle' ? !draft.config.serviceName.trim() && !draft.config.sid.trim() : !draft.config.database.trim()
+          draft.kind === 'oracle'
+            ? !draft.config.serviceName.trim() && !draft.config.sid.trim()
+            : draft.kind !== 'dameng' && !draft.config.database.trim()
         const incomplete = draft.kind === 'sqlite' ? !draft.config.file.trim() : !draft.config.host.trim() || needsTarget
         /* The paste box is a shortcut, not a second copy of the form. A draft
            whose structured fields already say where to connect has everything
@@ -9249,7 +9258,9 @@ window.__ModuleLoader__.load({
         setError(null)
         setProbeResult(null)
         const needsTarget =
-          draft.kind === 'oracle' ? !String(draft.config.serviceName || '').trim() && !String(draft.config.sid || '').trim() : !String(draft.config.database || '').trim()
+          draft.kind === 'oracle'
+            ? !String(draft.config.serviceName || '').trim() && !String(draft.config.sid || '').trim()
+            : draft.kind !== 'dameng' && !String(draft.config.database || '').trim()
         const incomplete = draft.kind === 'sqlite' ? !String(draft.config.file || '').trim() : !String(draft.config.host || '').trim() || needsTarget
         if (incomplete) {
           setError(t('form.invalid'))
@@ -9651,6 +9662,7 @@ const KIND_BADGE = {
   gauss: { label: 'GS', color: '#00a3a3' },
   mysql: { label: 'MY', color: '#00758f' },
   oracle: { label: 'OR', color: '#c74634' },
+  dameng: { label: 'DM', color: '#b31b2c' },
   sqlite: { label: 'SQ', color: '#003b5c' },
 }
 
